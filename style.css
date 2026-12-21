@@ -1,0 +1,74 @@
+#pocket-letter{
+ --pl-bg:var(--SmartThemeBlurTintColor,#f2f3f4);--pl-ink:var(--SmartThemeBodyColor,#21252a);
+ --pl-gold:var(--SmartThemeQuoteColor,#55667a);--pl-rim:var(--SmartThemeBorderColor,#c2c6cb);
+ --pl-main:color-mix(in srgb,var(--pl-ink) 87%,var(--pl-gold));
+ --pl-soft:color-mix(in srgb,var(--pl-bg) 90%,var(--pl-ink));
+ --pl-muted:var(--SmartThemeEmColor,#6a737e);
+ --pl-mute:color-mix(in srgb,var(--pl-ink) 80%,var(--pl-muted));
+ --pl-card:color-mix(in srgb,var(--pl-bg) 95%,var(--pl-gold));
+ --pl-accent:color-mix(in srgb,var(--pl-bg) 77%,var(--pl-gold));
+ background:var(--pl-bg);
+ color:var(--pl-ink);padding:12px;border-radius:18px;min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;
+ font:15px/1.56 system-ui,sans-serif;text-shadow:none;border:1px solid var(--pl-rim);container-type:inline-size
+}
+#pocket-letter *{box-sizing:border-box;max-width:100%;min-width:0;text-shadow:none}
+#pocket-letter [hidden],#pocket-letter #pocket-music>summary,#pocket-letter #cu-au-forge>summary,#pocket-letter :is(p):empty{display:none!important}
+#pocket-letter summary{cursor:pointer;font-weight:600;color:var(--pl-main);padding:7px 0;min-height:36px}
+#pocket-letter>summary{color:var(--pl-ink);font-size:18px;letter-spacing:.12em}
+#pocket-letter>summary:before{content:'✉';color:var(--pl-gold);margin-right:10px}
+#pocket-letter nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:3px;background:var(--pl-soft);border-radius:12px;margin:5px 0 14px}
+#pocket-letter :is(button,select,textarea,input[type=search]){
+ color:var(--pl-ink);background:var(--pl-soft);font:inherit;font-size:14px;font-weight:550;width:auto;height:auto;display:inline-block;
+ min-height:40px;padding:8px 10px;margin:3px 3px 3px 0;border:1px solid transparent;border-radius:10px;cursor:pointer;white-space:normal;line-height:1.45
+}
+#pocket-letter :is(button,summary,textarea,select,input,a):focus-visible{outline:3px solid var(--pl-gold);outline-offset:2px}
+#pocket-letter button:disabled{opacity:.54;cursor:default}
+#pocket-letter button:hover:not(:disabled){border-color:var(--pl-main)}
+#pocket-letter nav button{padding:7px 0;font-size:14px;margin:0;background:transparent}
+#pocket-letter button[aria-pressed=true],#pocket-letter .pl-join{background:var(--pl-main);color:var(--pl-bg)}
+#pocket-letter .pl-join[aria-pressed=true]{background:var(--pl-accent);color:var(--pl-ink)}
+#pocket-letter :is(select,textarea,input[type=search]){width:100%;background:var(--pl-card);border-color:var(--pl-rim);font-size:16px;font-weight:400;text-overflow:ellipsis;white-space:nowrap}
+#pocket-letter textarea{resize:vertical;min-height:92px;white-space:pre-wrap}
+#pocket-letter :is(input,textarea)::placeholder{color:var(--pl-mute);opacity:1}
+#pocket-letter label{display:block;font-weight:600;margin:7px 0 2px}
+#pocket-letter small,#pocket-letter .pl-tools summary,#pocket-letter .pl-controls label{font-size:13px;color:var(--pl-mute);display:block}
+#pocket-letter .pl-tools summary{display:list-item}
+#pocket-letter .pl-tools{margin-bottom:4px}
+#pocket-letter .pl-tools small{margin:5px 0}
+#pocket-letter p{white-space:pre-wrap;margin:8px 0}
+#pocket-letter .pl-card{
+ border-radius:18px;padding:16px;color:var(--pl-ink);background:linear-gradient(135deg,var(--pl-accent),var(--pl-card) 75%);
+ box-shadow:0 5px 13px #153a2b24;margin-bottom:12px
+}
+#pocket-letter .pl-tune,#pocket-letter .pl-people{display:flex;align-items:center;gap:13px}
+#pocket-letter .pl-people{gap:8px;border-top:1px solid var(--pl-rim);padding-top:9px}
+#pocket-letter .pl-people strong{flex:1;line-height:1.3;color:inherit;font-size:15px}
+#pocket-letter .pl-record{width:clamp(68px,25cqw,104px);aspect-ratio:1;border-radius:50%;flex:none;box-shadow:0 4px 12px #001c1d77;
+ background:radial-gradient(circle,#253b34 0 4%,var(--pl-accent) 5% 9%,var(--pl-gold) 10% 24%,var(--pl-accent) 25% 27%,transparent 28%),
+ conic-gradient(from 22deg,transparent,#ffffff30 12%,transparent 23% 50%,#ffffff25 64%,transparent 75%),
+ repeating-radial-gradient(circle,#142725 0 2px,#354540 2px 3px);border:2px solid #112523}
+#pocket-letter .pl-title{font-size:20px;line-height:1.35;font-weight:700;overflow-wrap:anywhere}
+#pocket-letter .pl-artist{color:var(--pl-ink);margin-top:4px;font-size:14px}
+#pocket-letter audio{display:block;width:100%;height:40px;margin:15px 0;accent-color:var(--pl-gold)}
+#pocket-letter .pl-avatar{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:50%;overflow:hidden;background:var(--pl-accent);color:var(--pl-ink);font-weight:bold}
+#pocket-letter .pl-avatar img{width:100%;height:100%;object-fit:cover}
+#pocket-letter .pl-join{margin:0;border:1px solid var(--pl-rim)}
+#pocket-letter .pl-response{border-left:2px solid var(--pl-gold);padding-left:10px;color:var(--pl-ink);font-size:15px;margin:10px 0 0}
+#pocket-letter .pl-search{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;margin:13px 0 6px}
+#pocket-letter .pl-search button{margin-right:0;padding-inline:7px}
+#pocket-letter .pm-row{display:flex;align-items:center;gap:4px;padding:6px 0;border-bottom:1px solid var(--pl-rim)}
+#pocket-letter .pm-row span{flex:1}
+#pocket-letter #pocket-music>div>strong{display:block;margin-top:12px}
+#pocket-letter #pocket-music>div>p{color:var(--pl-mute);font-size:14px}
+#pocket-letter .pl-account img{display:block;width:166px}
+#pocket-letter .au-books{max-height:12rem;overflow:auto}
+#pocket-letter iframe{border:0;border-radius:9px;width:100%;height:106px;background:var(--pl-card)}
+#pocket-letter code{display:block;background:var(--pl-soft);color:var(--pl-main);white-space:pre-wrap;padding:8px;margin-bottom:5px}
+@container (max-width:255px){#pocket-letter nav{grid-template-columns:1fr 1fr}#pocket-letter .pl-search input{grid-column:1/-1}#pocket-letter .pl-card{padding:10px}#pocket-letter .pl-people{flex-wrap:wrap}}
+#pocket-letter .au-books{overflow:auto}
+#pocket-letter .pl-join[aria-pressed=true]{border-color:var(--pl-gold)}
+#pocket-letter .pl-join{margin-left:auto}
+#pocket-letter .pm-row button{flex:none}
+#pocket-letter .pl-people{flex-wrap:wrap}
+#pocket-letter .pl-account a{color:var(--pl-main)}
+

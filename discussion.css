@@ -1,0 +1,9 @@
+.hmt-c { color:inherit; font:inherit; overflow-wrap:anywhere; min-width:0 }
+.hmt-c :is(section,details,.hmt-status) { margin-block:.65rem; padding:.65rem; border:1px solid color-mix(in srgb,currentColor 20%,transparent); border-radius:.8rem }
+.hmt-c :is(summary,button) { cursor:pointer; min-height:2.4rem }
+.hmt-c :is(input:not([type=checkbox]),select,textarea) { width:100%; min-width:0; max-width:100%; box-sizing:border-box }
+.hmt-c :is(pre,.hmt-log p,.hmt-status) { font:inherit; white-space:pre-wrap; overflow-wrap:anywhere }
+.hmt-c :is(small,.au-books label) { display:block; margin-block:.4rem }
+.hmt-c .hmt-log p { width:fit-content; max-width:90%; border-radius:1rem 1rem 1rem .25rem; padding:.6rem .85rem; background:color-mix(in srgb,currentColor 9%,transparent) }
+.hmt-c .hmt-log p:nth-child(odd) { margin-inline-start:auto; border-radius:1rem 1rem .25rem 1rem; background:color-mix(in srgb,var(--SmartThemeQuoteColor,currentColor) 18%,transparent) }
+.hmt-c .hmt-status :is(header,footer) { position:static; display:block; background:color-mix(in srgb,currentColor 10%,transparent); color:inherit; padding:.45rem .65rem; border-radius:.55rem }
