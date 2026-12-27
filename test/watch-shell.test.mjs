@@ -90,6 +90,8 @@ test('watch shell with synthetic host', async t => {
                 box('.hmt-face').height===56 && !document.querySelector('.hmt-face img') &&
                 [...document.querySelectorAll('.hmt-face,.hmt-watch button')].every(n=>n.tabIndex===-1)));
             await page.locator('[aria-live]').click();
+            assert.ok(await page.locator('article span').count() > 0);
+            assert.equal(await page.locator('article strong').count(), 0);
             assert.ok(await page.evaluate(()=>focusOK() && document.querySelector('.hmt-count').hidden));
             const click = name => page.getByRole('button',{name,exact:true}).click();
             for (const key of ['消息','聊角色']) {
@@ -102,6 +104,8 @@ test('watch shell with synthetic host', async t => {
                     const gaps = await page.evaluate(()=>{
                         const p=box('section'), h=box('header'), f=box('.hmt-page:not([hidden]) .hmt-feed');
                         const c=box('.hmt-page:not([hidden]) .hmt-compose'), n=box('nav');
+                        const active=box('nav [aria-current=true]');
+                        if (active.top-n.top!==8 || n.bottom-active.bottom!==8) throw Error('tab spacing');
                         const a=box('.hmt-page:not([hidden]) textarea'), b=box('.hmt-page:not([hidden]) .hmt-compose button');
                         if (p.left<0 || p.right>innerWidth || p.top<0 || n.bottom>innerHeight ||
                             a.height<34 || b.height<34 || f.height<=0 || !focusOK() || !checkAudio() ||

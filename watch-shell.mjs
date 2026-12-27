@@ -97,9 +97,11 @@ export function mountWatchShell({ messages, player, send, mountPage, onRead, syn
         list.className = 'hmt-feed';
         feeds[key] = list;
         if (key === 'home') {
-            button(list, '消息', () => selectConversation(latest));
-            button(list, '聊角色', () => open('role'));
-            if(sync) button(list, '管理', () => open('manage'));
+            const group = feeds.home = element('div', list);
+            group.className = 'hmt-home';
+            button(group, '消息', () => selectConversation(latest));
+            button(group, '聊角色', () => open('role'));
+            if(sync) button(group, '管理', () => open('manage'));
         }
         if (['conversation', 'role'].includes(key)) {
             const row = element('div', page);
@@ -216,13 +218,13 @@ export function mountWatchShell({ messages, player, send, mountPage, onRead, syn
         onPage?.();
         position();
     }
-    function receive({ sender: name, text, page, silent, outgoing, noticeOnly }) {
+    function receive({ sender: name, text, page, silent, outgoing, noticeOnly, group, direction }) {
         if (disposed) return;
         const list = feeds[page === 'role' ? 'role' : 'conversation'];
         if (!noticeOnly) {
             const bubble = element('article', list);
             if (outgoing) bubble.className = 'outgoing';
-            else if (name) element('strong', bubble, name);
+            else if (name && (group || direction === 'group')) element('strong', bubble, name);
             element('span', bubble, text);
         }
         if (silent || outgoing || page === 'role') return;
