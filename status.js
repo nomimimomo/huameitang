@@ -1,54 +1,60 @@
-import {ctx,el,button,key} from './common.js'
-export function mountStatus(root,deps={}){
- root.classList.add('hmt-c')
- const c=ctx(),cleanups=[]
- const on=(name,f)=>{
-  const event=c.eventTypes?.[name]
-  if(event&&c.eventSource){
-   c.eventSource.on(event,f)
-   cleanups.push(()=>c.eventSource.off?.(event,f))
-  }
+import {listRegex,previewRegex,sandboxAttributes,receiveHeight} from './regex-preview.mjs'
+import {ctx,button,el} from './common.js'
+
+export function mountStatus(root){
+ const scripts=el('select'), floors=el('select'), result=el('div'), hint=el('p')
+ scripts.setAttribute('aria-label','已有正则')
+ floors.setAttribute('aria-label','预览楼层')
+ let engine,items=[],frame,html,token=0
+ const resize=e=>{if(frame)receiveHeight(frame,e)}
+ window.addEventListener('message',resize)
+ function clear(){
+  frame=null
+  html=''
+  result.replaceChildren()
+  run.hidden=true
+  hint.textContent=''
  }
- const note=el('p','仅本聊天下一次正式生成生效，预览不改变楼层。')
- let active=null,armed=null
- function cancel(){active=armed=null;note.textContent='未选择状态栏'}
- root.append(note,button('取消选择',cancel))
- for(const top of [true,false]){
-  const title=top?'文首 · 行踪':'文末 · 心绪'
-  const prompt=top?'在回复第一行写【时间｜地点】，以故事中的具体时间和地点填充。':'在回复最后一行写【心情｜牵挂】，概括角色此刻心情和最牵挂的事。'
-  const pattern=(top?'^':'')+'【([^｜】\\n]+)｜([^】\\n]+)】'+(top?'':'$')
-  const template=top?'<header>◷ $1　⌖ $2</header>':'<footer>♡ $1　· $2</footer>'
-  const sample=top?'【傍晚｜旧车站】\n最后一班车到了。':'他把车票折好。\n【不舍｜未寄的信】'
-  const card=el('section'),frame=el('div')
-  frame.className='hmt-status'
-  function preview(){
-   const match=new RegExp(pattern).exec(sample)
-   if(!match){note.textContent='样例未匹配';return}
-   const bar=el(top?'header':'footer',match[0].replace(new RegExp(pattern),template.replace(/<[^>]+>/g,'')))
-   frame.replaceChildren(sample.slice(0,match.index),bar,sample.slice(match.index+match[0].length))
-  }
-  card.append(el('h3',title),frame,el('p','匹配正则 '+pattern),el('p','替换 '+template),el('p',prompt),button('预览',preview),button('选用'+title,()=>{
-   if(!ctx().chatId){cancel();return}
-   active={owner:key(),prompt};armed=null;note.textContent='待使用 · '+title
-  }))
-  root.append(card);preview()
+ function show(active){
+  frame=el('iframe')
+  frame.title='隔离预览'
+  for(const [name,value] of Object.entries(sandboxAttributes(html,active)))frame.setAttribute(name,value)
+  result.replaceChildren(frame)
+  run.hidden=active||!/<script\b/i.test(html)
  }
- on('CHAT_CHANGED',cancel)
- on('GENERATION_STARTED',(type,opts,dry)=>{
-  if(dry)return
-  armed=null
-  if(active&&['normal','regenerate','swipe','continue',undefined].includes(type)&&!opts?.quiet_prompt){
-   armed=active;active=null;note.textContent='已分配给本次生成，失败后需重新选择'
-  }
+ const run=button('在隔离沙箱中试运行',()=>show(true))
+ const preview=button('预览',()=>{
+  clear()
+  try{
+   const script=items[scripts.value]?.script
+   if(!script||!floors.value){hint.textContent='请选择正则和楼层';return}
+   const c=ctx()
+   // ST expands macros even in capture groups. Avoid running stateful commands.
+   if([script.findRegex,script.replaceString?.replace(/{{match}}/gi,''),...(script.trimStrings||[]),c.chat[floors.value]?.mes]
+      .some(s=>s?.includes('{{'))){hint.textContent='含宏，已暂停预览以免改动聊天';return}
+   const r=previewRegex(c,engine,script,Number(floors.value))
+   if(!r.matched){hint.textContent=r.reason;return}
+   html=r.html
+   show(false)
+  }catch{hint.textContent='此正则无法预览'}
  })
- on('GENERATION_STOPPED',()=>armed=null)
- on('GENERATION_ENDED',()=>armed=null)
- on('GENERATE_AFTER_DATA',(data,dry)=>{
-  if(dry||!armed||armed.owner!==key())return
-  if(Array.isArray(data.prompt))data.prompt.unshift({role:'system',content:armed.prompt})
-  else if(typeof data.prompt==='string')data.prompt=armed.prompt+'\n'+data.prompt
-  else{note.textContent='当前后端不支持状态栏';armed=null;return}
-  cancel();note.textContent='本次已加入指令'
- })
- return {onContextChange:cancel,destroy(){cancel();cleanups.forEach(f=>f());root.replaceChildren()}}
+ async function refresh(){
+  clear()
+  scripts.replaceChildren()
+  floors.replaceChildren()
+  const t=++token
+  try{
+   engine=await import('/scripts/extensions/regex/engine.js')
+   if(t!==token)return
+   items=listRegex(ctx(),engine)
+   items.forEach(({scope,script},i)=>scripts.add(new Option(({global:'全局',character:'角色',preset:'预设'})[scope]+' · '+script.scriptName,i)))
+   ctx().chat.forEach((m,i)=>floors.add(new Option('#'+i+' '+String(m.mes).slice(0,32),i)))
+   floors.selectedIndex=floors.length-1
+   if(!items.length)hint.textContent='没有可预览的正则'
+  }catch{hint.textContent='宿主正则接口不可用'}
+ }
+ scripts.onchange=floors.onchange=clear
+ root.append(el('strong','已有正则预览'),scripts,floors,preview,run,hint,result)
+ clear()
+ return {refresh,reset(){token++;clear();floors.replaceChildren();scripts.replaceChildren();if(root.getClientRects().length)refresh()},destroy(){token++;clear();window.removeEventListener('message',resize)}}
 }
