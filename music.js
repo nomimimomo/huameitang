@@ -1,8 +1,8 @@
-import {getAudioHost} from './audio-host.mjs'
+import {getAudioHost,mediaControls} from './audio-host.mjs'
 import {question,verdict} from './together.mjs'
 import * as native from './common.js';
 import {songsFromText,songId,audioUrl,accountQr,createQueue} from './songs.mjs';
-import {createMusicAPI} from './music-api.mjs';
+import {createMusicAPI,qrState} from './music-api.mjs';
 function make(tag,text){const node=document.createElement(tag);if(text!=null)node.textContent=text;return node;}
 function button(label,fn){const b=make('button',label);b.type='button';b.className='menu_button';b.addEventListener('click',fn);return b;}
 const normalizeTrack=x=>({id:songId(x?.id),title:String(x?.title??x?.name??'').slice(0,120),artist:String(x?.artist??'').slice(0,120)});
@@ -24,12 +24,21 @@ if(!container||document.getElementById('pocket-music'))return false;
  const status=make('p');status.setAttribute('role','status');
  const qr=make('div'), results=make('div'), pending=make('div'), waiting=make('div');
  const hostAudio=getAudioHost(),audio=hostAudio.audio
- const transport=button('播放',async()=>{try{await hostAudio.toggle()}catch{status.textContent='请先选择可播歌曲'}})
+ let blocked=false,clearMedia=()=>{},previousTrack
+ function denied(){
+  blocked=true;audio.pause();transport.textContent=status.textContent='点击继续播放'
+ }
+ audio.addEventListener('hmt-denied',denied)
+ const transport=button('播放',async()=>{
+  try{await hostAudio.toggle()}catch(e){
+   if(e?.name!=='NotAllowedError')status.textContent='请先选择可播歌曲'
+  }
+ })
  const seek=make('input')
  seek.type='range';seek.min=0;seek.max=100;seek.value=0;seek.setAttribute('aria-label','播放进度')
  seek.oninput=()=>{if(Number.isFinite(audio.duration))audio.currentTime=audio.duration*seek.value/100}
  const unsubscribe=hostAudio.subscribe(()=>{
-  transport.textContent=audio.paused?'播放':'暂停'
+  transport.textContent=blocked?'点击继续播放':audio.paused?'播放':'暂停'
   seek.value=audio.duration?audio.currentTime/audio.duration*100:0
  })
  const title=make('div','还没选歌');
@@ -69,16 +78,18 @@ if(!container||document.getElementById('pocket-music'))return false;
     if(document.hidden){timer=setTimeout(poll,2500);return;}
     try{
      const d=await api.poll(key,ctrl.signal);if(!valid())return;
-     const code=Number(d.code);
-     if(code===803){const ok=await readAccount(ctrl.signal);if(valid()){stopQr();status.textContent=ok?'已登录。':'已扫码，账号状态待同步。';}return;}
-     if(code===800){stopQr();status.textContent='二维码过期，请重新获取。';return;}
-     if(code!==801&&code!==802)throw Error('扫码状态未确认，请重新获取二维码。');
-     progress.textContent=code===802?'已扫码，请在网易云 App 内确认。':'等待扫码。';
+     const code=qrState(d.code);
+     if(code==='success'){const ok=await readAccount(ctrl.signal);if(valid()){stopQr();status.textContent=ok?'已登录。':'已扫码，账号状态待同步。';}return;}
+     if(code==='expired'){stopQr();status.textContent='二维码过期，请重新获取。';return;}
+     if(code==='risk'||code==='unknown'){
+      stopQr();status.textContent=code==='risk'?'扫码受限，已停止查询，请稍后重试。':'扫码状态未知，已停止查询。';return;
+     }
+     progress.textContent=code==='confirm'?'已扫码，请在网易云 App 内确认。':'等待扫码。';
      timer=setTimeout(poll,2500);
-    }catch(e){if(valid()){stopQr();status.textContent=error(e);}}
+    }catch(e){if(valid()){stopQr();status.textContent="扫码请求失败，已停止查询。";}}
    }
    timer=setTimeout(poll,2200);
-  }catch(e){if(valid()){stopQr();status.textContent=error(e);}}
+  }catch(e){if(valid()){stopQr();status.textContent="扫码请求失败，已停止查询。";}}
  }
 
  const card=el('section'),cover=el('div'),trackInfo=el('div'),artist=el('div'),portrait=el('span'),partner=el('strong'),line=el('p'),people=el('div')
@@ -124,12 +135,19 @@ if(!container||document.getElementById('pocket-music'))return false;
  controls.append(el('small','开启后发送短角色设定、歌名、歌手和最近三首的偏好。明确不喜欢时可切到下一首可播歌曲。'))
  avatar()
  function bind(){
- audio.onpause=invalidate
- audio.onended=invalidate
+ audio.onpause=()=>{if(slot)invalidate()}
+ audio.onended=()=>{if(slot)invalidate()}
  audio.onerror=()=>{invalidate();status.textContent='音源加载失败，请手动另选。'}
  audio.onplaying=async()=>{
    const p=slot
-   if(!p||p.used||p.token!==playing||audio.src!==p.url)return
+   if(!p||audio.src!==p.url)return
+   if(blocked){blocked=false;transport.textContent='暂停';status.textContent=p.trial?'VIP 试听':''}
+   if(p.used||p.token!==playing)return
+   clearMedia()
+   clearMedia=mediaControls(p.track,{
+    nexttrack:()=>{const next=queue.list()[0];if(next)play(next)},
+    previoustrack:()=>{if(previousTrack)play(previousTrack)},
+   })
    p.used=true;p.time=Date.now();queue.take(p.track.id);drawQueue()
    if(p.auto||!session||p.chat!==key()||p.session!==session)return
    const c=host(),ch=c.characters?.[c.characterId],id=sel.value,s=session
@@ -145,13 +163,10 @@ if(!container||document.getElementById('pocket-music'))return false;
     line.textContent=result.reaction
     if(!result.skip)return
     const candidates=()=>queue.list().filter(t=>t.id!==p.track.id)
-    const plan=candidates()
-    const valid=()=>live()&&plan.every((t,i)=>candidates()[i]===t)
-    for(const next of plan){
-     if(!valid())return
-     if(await play(next,valid))return
-    }
-    if(live())status.textContent='没有可播的下一首，继续听这首。'
+    const plan=candidates(),skipped=new Set()
+    const valid=()=>live()&&plan.filter(t=>!skipped.has(t)).every((t,i)=>candidates()[i]===t)
+    if(plan.length)await play(plan[0],valid,plan.slice(1),0,skipped)
+    else if(live())status.textContent='没有可播的下一首，继续听这首。'
    }catch{if(live())status.textContent='暂未收到回应，音乐继续播放。'}
  }
  }
@@ -176,24 +191,38 @@ if(!container||document.getElementById('pocket-music'))return false;
    probe.onerror=null;probe.pause();probe.removeAttribute('src');probe.load()
   }
  }
- async function play(track,guard){
+ async function play(track,guard,remaining=queue.list().filter(t=>t.id!==track.id),failures=0,skipped=new Set()){
+  if(!guard&&!failures)hostAudio.unlock()
   if(!guard){invalidate();++playing}
+  let dropped=false
   const token=playing,chat=key(),version=epoch
   const valid=()=>version===epoch&&token===playing&&chat===key()&&(!guard||guard())
   try{
    const d=await api.song(track.id);if(!valid())return
-   const url=d.playable===true&&!d.trial?(demo?provider.resolve(d.url):audioUrl(d.url)):''
-   if(!url)throw Error('没有可确认的完整音源，保留当前歌曲和待播。')
+   const trial=!!(d.freeTrialInfo||d.trial)
+   const url=d.playable===true&&(!trial||d.freeTrialInfo)?(demo?provider.resolve(d.url):audioUrl(d.url)):''
+   dropped=d.url===null
+   if(!url)throw Error(dropped?'灰歌不可播，已跳过。':'没有可确认的音源。')
    const switching=!!slot&&!audio.paused&&!audio.ended
    if(switching&&(!await stage(url,valid)||!valid()))return
    if(guard)++playing
-   slot={session,token:playing,track,chat,url,auto:!!guard,used:false}
-   title.textContent=track.title;artist.textContent=track.artist||'未知歌手';status.textContent=''
+   previousTrack=slot?.track
+   blocked=false
+   slot={session,token:playing,track,chat,url,trial,auto:!!guard||failures>0,used:false}
+   title.textContent=track.title;artist.textContent=(track.artist||'未知歌手')+(trial?' · VIP 试听':'')
+   status.textContent=(failures?'已跳过 '+failures+' 首不可播歌曲。':'')+(trial?'VIP 试听':'')
    line.textContent=guard&&line.textContent?'上一首 · '+line.textContent:''
    deps.onTrack?.(track)
    audio.src=url;await audio.play()
    return true
-  }catch(e){if(valid()||slot?.track===track&&slot.token===playing&&chat===key())status.textContent=e?.name==='NotAllowedError'?'请手动点击音频播放键。':error(e)}
+  }catch(e){
+   if(disposed||(!valid()&&!(slot?.track===track&&slot.token===playing&&chat===key()&&token+(guard?1:0)===playing)))return
+   if(e?.name==='NotAllowedError'){denied();return}
+   if(dropped){skipped.add(track);queue.take(track.id);drawQueue()}
+   if(++failures>=3){audio.pause();status.textContent=(dropped?'灰歌已跳过。':'')+'连续 3 首不可播，已暂停。';return}
+   status.textContent=error(e)
+   if(remaining.length&&valid())return play(remaining[0],guard,remaining.slice(1),failures,skipped)
+  }
  }
  function drawQueue(){
   waiting.replaceChildren(make('strong','待播'));
@@ -258,7 +287,7 @@ if(!container||document.getElementById('pocket-music'))return false;
  })
  const logout=button('退出网易云',async()=>{
   if(!demo&&!window.confirm('这会退出酒馆里的共享网易云会话，Rainday 也会受影响。继续退出？'))return;
-  stopQr();end();slot=null;++playing;++found;
+  stopQr();end();clearMedia();clearMedia=()=>{};blocked=false;previousTrack=null;slot=null;++playing;++found;
   try{await api.logout();if(disposed)return;await readAccount();if(disposed)return;status.textContent='已退出网易云。';results.replaceChildren();audio.pause();audio.removeAttribute('src');audio.load();deps.onTrack?.({});title.textContent='选一首歌';artist.textContent='从搜索或歌单开始';}catch(e){status.textContent=error(e);}
  });
  logout.disabled=true;
@@ -300,7 +329,7 @@ if(!container||document.getElementById('pocket-music'))return false;
  function onContextChange(){
   if(disposed)return
   stopQr()
-  ++playing;end();slot=null;audio.pause();audio.removeAttribute("src");audio.load();deps.onTrack?.({});title.textContent='选一首歌';artist.textContent='从搜索或歌单开始';avatar();status.textContent='';query.value='';for(const t of queue.list())queue.take(t.id);drawQueue();++found;results.replaceChildren();drawPicks();
+  ++playing;end();clearMedia();clearMedia=()=>{};blocked=false;previousTrack=null;slot=null;audio.pause();audio.removeAttribute("src");audio.load();deps.onTrack?.({});title.textContent='选一首歌';artist.textContent='从搜索或歌单开始';avatar();status.textContent='';query.value='';for(const t of queue.list())queue.take(t.id);drawQueue();++found;results.replaceChildren();drawPicks();
   seed()
  }
  for(const name of ['CONNECTION_PROFILE_UPDATED','CONNECTION_PROFILE_DELETED'])
@@ -323,11 +352,11 @@ if(!container||document.getElementById('pocket-music'))return false;
   onContextChange,
   destroy(){
    if(disposed)return
-   disposed=true;stopQr();end();++playing;++found;slot=null
+   disposed=true;stopQr();end();clearMedia();++playing;++found;slot=null
    for(const unsubscribe of off)unsubscribe()
    audio.onpause=audio.onended=audio.onerror=audio.onplaying=null
    audio.pause();audio.removeAttribute('src');audio.load()
-   unsubscribe();if(demo)provider.destroy()
+   audio.removeEventListener('hmt-denied',denied);unsubscribe();if(demo)provider.destroy()
    panel.remove()
   }
  }

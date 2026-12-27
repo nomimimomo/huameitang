@@ -115,6 +115,8 @@ function locate(root, raw, rows) {
     return {plans,leaves};
 }
 
+const foreign = '.TH-render, iframe[id^="TH-message--"], .TH-collapse-code-block-button, [data-phone-img], [data-phone-vn], [data-phone-thread], .tmt-main-sms, .tmt-main-sms-bubble, .tmt-main-transfer, [data-phone-owner]';
+
 function paint(root, raw, rows, render, undo) {
     const doc = root.ownerDocument;
     const {plans,leaves} = locate(root,raw,rows);
@@ -136,6 +138,11 @@ function paint(root, raw, rows, render, undo) {
         return span;
     }
     for (const p of plans.reverse()) {
+        // Even with whole-floor yielding disabled, never wrap or hide foreign content.
+        const protectedNode = n => n.parentElement?.closest(foreign) ||
+            n.matches?.(foreign) || n.querySelector?.(foreign);
+        if (p.nodes?.some(protectedNode) || (!p.nodes && leaves.some(
+            n => n.end > p.start && n.start <= p.end && protectedNode(n.node)))) continue;
         const mark = undo.length;
         try {
             const bubbles = p.rows.map(row => {
@@ -267,7 +274,9 @@ export function createMessageSync(ctx, options = {}) {
         for (const {mesId,raw,rows} of batches) {
             if (!rows.length) continue;
             const root = doc?.querySelector('#chat > .mes[mesid="'+mesId+'"] .mes_text');
-            if (root) paint(root,raw,rows,options.renderBubble ?? bubble,undo);
+            if (!root || root.matches(foreign)) continue;
+            if (options.autoYield?.() !== false && root.querySelector(foreign)) continue;
+            paint(root,raw,rows,options.renderBubble ?? bubble,undo);
         }
         const added = all().filter(m=>!previous.has(m.msgKey) && m.mesId === Number(index) && m.unread);
         const silent = changed || type !== 'CHARACTER_MESSAGE_RENDERED' || !added.length;
@@ -313,6 +322,7 @@ export function createMessageSync(ctx, options = {}) {
     }
     return {
         mount,teardownAll,
+        refresh: () => scan('settings'),
         getMessages:convId=>structuredClone(all().filter(m=>m.convId===convId)),
         getUnreadCount:()=>all().filter(m=>m.unread).length,
         getConversations() {

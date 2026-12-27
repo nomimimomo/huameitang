@@ -63,7 +63,12 @@ export function mountWatchShell({ messages, player, send, mountPage, onRead, syn
     const track = button(face, '♫', () => open('home'));
     const toggle = button(face, '', async () => {
         try { await audioHost.toggle(); }
-        catch { toggle.title = '播放失败，请重新选歌'; open('music'); }
+        catch (e) {
+            toggle.title = e?.name === 'NotAllowedError' ? '点击继续播放' : '播放失败，请重新选歌';
+            toggle.setAttribute('aria-label', toggle.title);
+            toggle.textContent = '▶';
+            open('music');
+        }
     });
     const preview = button(face, '', () => selectConversation(latest));
     preview.setAttribute('aria-live', 'polite');
@@ -72,8 +77,11 @@ export function mountWatchShell({ messages, player, send, mountPage, onRead, syn
     const badge = button(face, '', () => selectConversation(latest));
     badge.className = 'hmt-count';
     badge.hidden = preview.hidden = true;
+    const mask = element('div', root);
+    mask.className = 'hmt-mask';
+    mask.onclick = close;
     const panel = element('section', root);
-    panel.hidden = true;
+    mask.hidden = panel.hidden = true;
     const header = element('header', panel);
     const back = button(header, '返回', () => open('home'));
     const heading = element('strong', header);
@@ -191,7 +199,7 @@ export function mountWatchShell({ messages, player, send, mountPage, onRead, syn
     function open(key = current) {
         if (disposed || !Object.hasOwn(pages, key)) return;
         retract();
-        panel.hidden = false;
+        mask.hidden = panel.hidden = false;
         pages[current].hidden = true;
         pages[key].hidden = false;
         current = key;
@@ -214,7 +222,7 @@ export function mountWatchShell({ messages, player, send, mountPage, onRead, syn
         position();
     }
     function close() {
-        panel.hidden = true;
+        mask.hidden = panel.hidden = true;
         onPage?.();
         position();
     }
@@ -299,9 +307,14 @@ export function mountWatchShell({ messages, player, send, mountPage, onRead, syn
     });
     face.onpointerup=face.onpointercancel=()=>{drag=null};
     face.addEventListener('click',e=>{if(moved){e.stopPropagation();moved=false}},true);
+    let frame;
+    function schedulePosition() {
+        frame ??= requestAnimationFrame(() => { frame = undefined; position(); });
+    }
     function position() {
         const height = viewport?.height ?? innerHeight;
         const bottom = Math.max(0, innerHeight - height - (viewport?.offsetTop || 0));
+        root.style.setProperty('--watch-safe', bottom > 0 ? '0px' : 'env(safe-area-inset-bottom, 0px)');
         let clearance = bottom;
         for (const form of forms) {
             const rect = form.getBoundingClientRect();
@@ -324,7 +337,7 @@ export function mountWatchShell({ messages, player, send, mountPage, onRead, syn
         }
         const y=choices.filter(y=>y>=min&&y<=max&&obstacles.every(r=>y+box.height<=r.top||y-extra>=r.bottom))
             .sort((a,b)=>Math.abs(a-desired)-Math.abs(b-desired))[0]??desired;
-        face.style.bottom='max(calc(env(safe-area-inset-bottom) + 16px), '+(innerHeight-y-box.height)+'px)';
+        face.style.bottom='max(calc(var(--watch-safe) + 16px), '+(innerHeight-y-box.height)+'px)';
     }
     if(sync) cleanups.push(sync.subscribe(snapshot));
     const chat=document.querySelector('#chat');
@@ -332,9 +345,9 @@ export function mountWatchShell({ messages, player, send, mountPage, onRead, syn
     cleanups.push(()=>chat?.removeEventListener('scroll',position));
     const resize = new ResizeObserver(position);
     forms.forEach(form => resize.observe(form));
-    window.addEventListener('resize', position);
-    viewport?.addEventListener('resize', position);
-    viewport?.addEventListener('scroll', position);
+    window.addEventListener('resize', schedulePosition);
+    viewport?.addEventListener('resize', schedulePosition);
+    viewport?.addEventListener('scroll', schedulePosition);
     position();
     const refreshTheme = () => applyTheme(root);
     const observer = new MutationObserver(refreshTheme);
@@ -352,11 +365,12 @@ export function mountWatchShell({ messages, player, send, mountPage, onRead, syn
         if (disposed) return;
         disposed = true;
         clock.clear(timer);
+        cancelAnimationFrame(frame);
         resize.disconnect();
         observer.disconnect();
-        window.removeEventListener('resize', position);
-        viewport?.removeEventListener('resize', position);
-        viewport?.removeEventListener('scroll', position);
+        window.removeEventListener('resize', schedulePosition);
+        viewport?.removeEventListener('resize', schedulePosition);
+        viewport?.removeEventListener('scroll', schedulePosition);
         root.remove();
         for (const cleanup of cleanups) if (typeof cleanup === 'function') cleanup();
     } };

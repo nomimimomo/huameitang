@@ -87,7 +87,7 @@ function install(demo){
   }
   return {name:ch?.name||c.name2,avatar}
  }
- const sync=demo?null:createMessageSync(live,{storage:host.accountStorage,onError:console.warn})
+ const sync=demo?null:createMessageSync(live,{storage:host.accountStorage,onError:console.warn,autoYield:()=>config.autoYield!==false})
  const mail=createMail(live)
  function listen(type,handler){
   const event=host.eventTypes?.[type]
@@ -119,6 +119,16 @@ function install(demo){
    ctx().saveSettingsDebounced?.()
   }
   settings.append(label,el('label','间隔楼层'),interval,el('small','手机使用聊角色连接，发送角色简介、近期正文与手机记录。删除配置后需重新选择。'))
+  const coexist=el('label','检测到其他小手机/前端块时自动退让'),yieldInput=el('input')
+  yieldInput.type='checkbox'
+  yieldInput.checked=config.autoYield!==false
+  yieldInput.onchange=()=>{
+   config.autoYield=yieldInput.checked
+   ctx().saveSettingsDebounced?.()
+   sync.refresh().catch(console.warn)
+  }
+  coexist.prepend(yieldInput)
+  settings.append(coexist)
  }
  settings.append(button(demo?'退出示例':'本地示例',changeMode))
  function options(id){

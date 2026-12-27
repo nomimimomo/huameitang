@@ -16,7 +16,12 @@ export function createWorldbook(host, title, entries = {}) {
         while (names.some(old => host.equalsIgnoreCaseAndAccents(old, name))) {
             name = base + ' (' + suffix++ + ')';
         }
-        const saved = await host.saveWorldInfo(name, { entries: structuredClone(entries) }, true);
+        const copy = structuredClone(entries);
+        for (const entry of Object.values(copy)) {
+            for (const key of Object.keys(entry ?? {}))
+                if (key.startsWith('characterFilter')) delete entry[key];
+        }
+        const saved = await host.saveWorldInfo(name, { entries: copy }, true);
         const updated = await host.updateWorldInfoList();
         if (saved === false || !(host.world_names ?? updated)?.includes(name))
             throw Error('无法确认世界书已保存');

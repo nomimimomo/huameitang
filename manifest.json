@@ -1,10 +1,9 @@
 {
-  "display_name": "话梅糖 · alpha.1",
+  "display_name": "话梅糖 · beta.1",
   "loading_order": 90,
-  "requires": [],
-  "optional": [],
+  "minimum_client_version": "1.13.4",
   "js": "index.js",
   "css": "watch-shell.css",
   "author": "Ame",
-  "version": "0.1.0-alpha.1"
+  "version": "0.2.0-beta.1"
 }
