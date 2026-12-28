@@ -5,10 +5,13 @@ import {mountStatus} from './status.js'
 import {ctx,listenTo,profiles,refresh,picker,el,button} from './common.js'
 import {bindProfile} from './preset.mjs'
 import {mountWatchShell} from './watch-shell.mjs'
-import {createMessageSync} from './message-sync.mjs'
+import {createServerBackup} from './server-backup.mjs'
+import {createWordCountController} from './word-count.mjs'
+import {resolveScopeKey,getActiveGroupAvatars,resolveFloorAvatar,pickProactiveMember,reconcileRenamedAvatar,pruneRemovedMembers} from './group-context.mjs'
+import {createMessageSync,routedMessages} from './message-sync.mjs'
 import {createMail} from './proactive-mail.mjs'
 import {createMailbox} from './storage-idb.mjs'
-import {parseMessages,richMessage} from './message-parser.mjs'
+import {richMessage} from './message-parser.mjs'
 
 // No host context, preset, summary or model access in this local view.
 function mountSampleTalk(root,deps){
@@ -75,20 +78,27 @@ function install(demo){
  const settings=el('div'),connections={},pages={},cleanup=[]
  settings.className='hmt-settings'
  const live=()=>{
-  const c=ctx(),id=c.getCurrentChatId?.()??c.chatId
-  const scope=id && JSON.stringify([c.groupId,c.characters?.[c.characterId]?.avatar,id])
-  return {...c,getCurrentChatId:()=>scope}
+  const c=ctx(),group=c.groupId!=null
+  const id=group?c.chatId:c.getCurrentChatId?.()??c.chatId
+  // Keep 0.2 single-chat mailbox keys. Never enumerate host getters in groups.
+  const scope=group?resolveScopeKey(c):id && JSON.stringify([null,c.characters?.[c.characterId]?.avatar,id])
+  return Object.create(c,{getCurrentChatId:{value:()=>scope||''}})
  }
+ const member=(c,id)=>c.groupId==null?c.characters?.[c.characterId]:
+  getActiveGroupAvatars(c).includes(id)?c.characters?.find(ch=>ch.avatar===id):null
  const character=()=>{
-  const c=demo?provider.ctx():ctx(),ch=c.characters?.[c.characterId]
+  const c=demo?provider.ctx():ctx()
+  const pool=getActiveGroupAvatars(c)
+  const recent=c.groupId!=null?c.chat?.findLast(m=>!m.is_user&&!m.is_system&&pool.includes(m.original_avatar)):null
+  const ch=member(c,recent?.original_avatar??pool[0])
   let avatar
   if(ch?.avatar && ch.avatar!=='none' && c.getThumbnailUrl){
    const url=new URL(c.getThumbnailUrl('avatar',ch.avatar),location.origin)
    if(url.origin===location.origin && url.pathname==='/thumbnail')avatar=url.href
   }
-  return {name:ch?.name||c.name2,avatar}
+  return {name:c.groupId!=null?ch?.avatar:ch?.name||c.name2,avatar}
  }
- let mailbox
+ let mailbox,probe
  if(!demo){
   const warn=text=>globalThis.toastr?.warning(text) ?? console.warn(text)
   if(config.schemaVersion!=null && config.schemaVersion!==1){
@@ -97,9 +107,10 @@ function install(demo){
    if(!config.mailScope || !config.schemaVersion){
     config.schemaVersion=1
     config.mailScope??=crypto.randomUUID()
-    host.saveSettingsDebounced?.()
    }
-   mailbox=createMailbox({scope:config.mailScope,legacy:host.accountStorage,warn})
+   // AccountStorage.removeItem schedules a server settings write on ST 1.13.4.
+   const legacy={getItem:key=>host.accountStorage?.getItem(key)}
+   mailbox=createMailbox({scope:config.mailScope,legacy,warn})
    const flush=()=>mailbox.flush()
    window.addEventListener('pagehide',flush)
    cleanup.push(()=>window.removeEventListener('pagehide',flush))
@@ -147,16 +158,97 @@ function install(demo){
   }
   coexist.prepend(yieldInput)
   settings.append(coexist)
+  config.wordCount??={multiplier:5,minWords:0}
+  config.wordCount.enabled=config.wordCount.enabled===true
+  const wc=createWordCountController(live,()=>config.wordCount)
+  globalThis.huameitangGenerateInterceptor=wc.onGenerateIntercept
+  cleanup.push(()=>{
+   if(globalThis.huameitangGenerateInterceptor===wc.onGenerateIntercept)delete globalThis.huameitangGenerateInterceptor
+   wc.dispose()
+  })
+  const words=el('div'),toggle=el('input'),title=el('label','动态字数')
+  words.className='hmt-options'
+  toggle.type='checkbox'
+  toggle.checked=config.wordCount.enabled===true
+  title.prepend(toggle)
+  const number=(name,min,value)=>{
+   const input=el('input')
+   input.type='number'
+   input.min=min
+   input.value=value
+   input.setAttribute('aria-label',name)
+   return input
+  }
+  const factor=number('字数倍率',1,config.wordCount.multiplier??5)
+  const minimum=number('空输入下限',0,config.wordCount.minWords??0)
+  const row=el('div'),times=el('label','×'),floor=el('label','空输入下限')
+  times.append(factor)
+  floor.append(minimum)
+  row.append(times,floor)
+  words.append(title,row)
+  settings.append(words)
+  toggle.onchange=factor.onchange=minimum.onchange=()=>{
+   if(!factor.value||!factor.validity.valid)factor.value=5
+   if(!minimum.value||!minimum.validity.valid)minimum.value=0
+   config.wordCount={enabled:toggle.checked,multiplier:+factor.value,minWords:+minimum.value,zeroInput:'minWords'}
+   wc.onGenerateIntercept([],0,null,'quiet')
+   ctx().saveSettingsDebounced?.()
+  }
+  if(mailbox){
+   let deviceId=crypto.randomUUID()
+   try{
+    deviceId=localStorage.getItem('hmt:device')||deviceId
+    localStorage.setItem('hmt:device',deviceId)
+   }catch{/* session-only device ID when storage is blocked */}
+   const backup=createServerBackup({ctx:live,deviceId})
+   const box=el('div'),note=el('small'),save=button('备份到酒馆服务端',event=>{if(event.isTrusted)void run(true)}),restore=button('从服务端恢复',()=>run(false))
+   box.className='hmt-backup'
+   note.setAttribute('role','status')
+   box.append(el('small','含信件正文与收发信息。多设备请依次操作，同时备份可能互相覆盖。'),save,restore,note)
+   settings.append(box)
+   let busy=false,disposed=false,toast
+   cleanup.push(()=>{disposed=true;if(toast)globalThis.toastr?.clear(toast)})
+   async function run(upload){
+    if(disposed||busy)return
+    busy=save.disabled=restore.disabled=true
+    note.textContent=upload?'正在备份…':'正在恢复…'
+    const work=async()=>{
+     if(disposed)return
+     const local=await mailbox.snapshot()
+     if(disposed)return
+     if(upload&&!local.letters.length){note.textContent='本地无信件，未上传';return}
+     const result=upload?await backup.upload(local):await backup.probeRecovery()
+     if(disposed)return
+     if(!result.snapshot){note.textContent='未找到备份';return}
+     await mailbox.snapshot(result.snapshot)
+     await sync.reload()
+     note.textContent=(result.written?'已备份': '已合并恢复')+' · '+result.snapshot.payload.letters.length+' 封'
+     if(!upload)globalThis.toastr?.success(note.textContent)
+    }
+    try{
+     if(navigator.locks)await navigator.locks.request('hmt:backup',work)
+     else await work()
+    }catch{
+     note.textContent='操作未完成，请检查敏感内容、网络或版本冲突后重试'
+     globalThis.toastr?.warning(note.textContent)
+    }finally{busy=save.disabled=restore.disabled=false}
+   }
+   probe=async()=>{
+    if((await mailbox.snapshot()).letters.length||disposed)return
+    const {count}=await backup.probeRecovery()
+    if(count&&!disposed&&!busy)toast=globalThis.toastr?.info('服务端有 '+count+' 封信，点击合并恢复','话梅糖',{onclick:()=>run(false)})
+   }
+  }
  }
  settings.append(button(demo?'退出示例':'本地示例',changeMode))
  function options(id){
-  const c=ctx(),ch=c.characters?.[c.characterId],profileId=connections.talk.value
+  const c=ctx(),ch=member(c,id),profileId=connections.talk.value
   return {
-   profileId:profiles().some(p=>p.id===profileId)?profileId:null,
-   summary:id+' '+(ch?.description||'').slice(0,140),
+   avatar:ch?.avatar,profileId:ch&&profiles().some(p=>p.id===profileId)?profileId:null,
+   summary:(ch?.name||id)+' '+(ch?.description||'').slice(0,140),
    phone:sync.getMessages(id).slice(-4).map(m=>m.sender+'：'+m.text),
    onReply({chatId,text,draft}){
-    if((!draft&&!config.enabled)||connections.talk.value!==profileId||!profiles().some(p=>p.id===profileId))throw Error()
+    if(member(ctx(),id)?.avatar!==ch?.avatar||(!draft&&!config.enabled)||connections.talk.value!==profileId||!profiles().some(p=>p.id===profileId))throw Error()
     if(draft&&!sync.appendOutgoing(id,{chatId,text:draft}))throw Error()
     if(!sync.appendProactive(id,{chatId,text,sender:id}))throw Error()
    }
@@ -188,13 +280,30 @@ function install(demo){
   }
  })
  if(sync){
-  listen('CHAT_CHANGED',()=>{mail.chatChanged();pages.manage.reset()})
-  sync.mount().catch(console.warn)
+  let state={}
+  listen('CHAT_CHANGED',()=>{state={};mail.chatChanged();pages.manage.reset()})
+  const reconcile=(oldAvatar,newAvatar)=>{
+   const c=live()
+   if(c.groupId==null)return
+   mail.chatChanged()
+   state=pruneRemovedMembers(reconcileRenamedAvatar(state,oldAvatar,newAvatar),getActiveGroupAvatars(c))
+   return sync.refresh()
+  }
+  listen('GROUP_UPDATED',()=>reconcile())
+  listen('CHARACTER_RENAMED_IN_PAST_CHAT',(...args)=>reconcile(...args.slice(-2)))
+  sync.mount().then(()=>probe?.()).catch(()=>console.warn('话梅糖：无法检查本地或远端信箱'))
   listen('CHARACTER_MESSAGE_RENDERED',(i,type)=>{
-   const c=live(),id=character().name
-   if(!id||!c.chat[i]||type!=='normal')return
-   void mail.rendered(Number(i),type,{...options(id),enabled:config.enabled===true,interval:config.interval||5,
-    hasLetter:parseMessages(c.chat[i],c).some(m=>m.unread)})
+   const c=live(),floor=c.chat[i]
+   if(!floor||type!=='normal'||!c.getCurrentChatId())return
+   const group=c.groupId!=null
+   if(group&&!getActiveGroupAvatars(c).includes(resolveFloorAvatar(floor,c)))return
+   const id=group?pickProactiveMember(c.chat,c,state.lastPickedAvatar)?.avatar:character().name
+   if(!id)return
+   const current=state
+   void Promise.resolve(mail.rendered(Number(i),type,{...options(id),enabled:config.enabled===true,interval:config.interval||5,
+    hasLetter:routedMessages(floor,c).some(m=>m.unread)})).then(status=>{
+     if(group&&status==='sent')current.lastPickedAvatar=id
+    })
   })
  }
  const name=decodeURIComponent(new URL('.',import.meta.url).pathname.split('/extensions/').pop().slice(0,-1))

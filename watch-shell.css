@@ -172,7 +172,7 @@
 
 .hmt-watch .hmt-feed :is(#pocket-music,.hmt-au)[open] > :not([hidden]) + :not([hidden]) { margin-top:16px; }
 .hmt-watch .hmt-feed :is(#pocket-music,.hmt-au)[open] > summary { margin-bottom:0; }
-.hmt-watch .hmt-settings { padding-bottom:16px; }
+.hmt-watch .hmt-feed div.hmt-settings { padding-bottom:16px; gap:16px; }
 .hmt-watch .hmt-feed .hmt-settings > div { gap: 4px; }
 .hmt-watch .hmt-feed .hmt-settings small { line-height: 16px; }
 .hmt-watch .hmt-feed div.hmt-home {
@@ -222,3 +222,6 @@
 .hmt-watch .hmt-picture img { max-width: 100%; max-height: 240px; object-fit: contain; }
 .hmt-watch .hmt-at, .hmt-watch .hmt-money { color: var(--watch-QuoteColor, var(--ink)); }
 .hmt-watch .hmt-at { font-weight: bold; }
+.hmt-watch .hmt-feed .hmt-settings > :is(.hmt-options,.hmt-backup) { gap:8px; }
+.hmt-watch .hmt-feed .hmt-options > div { flex-flow:row wrap; gap:8px; }
+.hmt-watch .hmt-feed .hmt-options input[type=number] { width:64px; }

@@ -1,4 +1,16 @@
+import {classifyGroupMessage,resolveScopeKey,getActiveGroupAvatars} from './group-context.mjs';
 import { parseMessages } from './message-parser.mjs';
+
+export function routedMessages(floor,c) {
+    const rows=parseMessages(floor,c);
+    if(c.groupId==null) return rows;
+    return rows.flatMap(row=>{
+        const route=classifyGroupMessage(row,floor,c);
+        if(!route || route.kind==='peer') return [];
+        const conversationId=route.kind==='private'?route.avatar:'群聊 · '+row.group;
+        return [{...row,conversationId,kind:route.kind}];
+    });
+}
 
 const norm = s => String(s).normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 const plain = s => s.replace(/<[^>]*>/g, '');
@@ -192,7 +204,7 @@ function paint(root, raw, rows, render, undo) {
 // Await mount() before displaying the first snapshot. Storage is extension-owned.
 export function createMessageSync(ctx, options = {}) {
     const context = typeof ctx === 'function' ? ctx : () => ctx;
-    const chatId = c => String(c.getCurrentChatId?.() ?? c.chatId ?? '');
+    const chatId = c => c.groupId!=null ? resolveScopeKey(c) ?? "" : String(c.getCurrentChatId?.() ?? c.chatId ?? '');
     const states = new Map(), subscribers = new Set(), undo = [], unbind = [];
     const doc = options.document ?? globalThis.document;
     let prior = new Map();
@@ -247,7 +259,9 @@ export function createMessageSync(ctx, options = {}) {
     }
     function all() {
         const state = current();
-        return state ? [...floors,...state.local].map(m=>({...m, unread:m.unread && !state.read.has(m.msgKey)})) : [];
+        const c=context();
+        const local=c.groupId==null ? state?.local : state?.local.filter(m=>getActiveGroupAvatars(c).includes(m.convId));
+        return state ? [...floors,...local].map(m=>({...m, unread:m.unread && !state.read.has(m.msgKey)})) : [];
     }
     function notify(type,silent,added=[]) {
         for (const fn of subscribers) {
@@ -306,7 +320,7 @@ export function createMessageSync(ctx, options = {}) {
             if(!floor) continue;
             const raw = floor.mes, swipeId = floor.swipe_id ?? 0;
             const signature=JSON.stringify([swipeId,floor.is_user,floor.is_system,c.name1,c.userPersonaName]);
-            const cached=cache.get(mesId);
+            const cached=c.groupId==null && cache.get(mesId);
             if (cached && cached.raw===raw && cached.signature===signature && cached.rows.every(r=>r.chatId===next)) {
                 batches.push({...cached,mesId,floor});
                 continue;
@@ -315,7 +329,7 @@ export function createMessageSync(ctx, options = {}) {
                 cache.delete(mesId);
                 continue;
             }
-            const rows = await Promise.all(parseMessages(floor,c).map(async row => {
+            const rows = await Promise.all(routedMessages(floor,c).map(async row => {
                 const convId = String(row.conversationId || row.group ||
                     (row.direction === 'outgoing' ? row.targets[0] : row.sender));
                 const msgKey = await shortHash([next,mesId,swipeId,row.occIndex,
@@ -402,7 +416,7 @@ export function createMessageSync(ctx, options = {}) {
         if (!state || !convId || !msg?.text?.trim() || (msg.chatId != null && msg.chatId !== id)) return;
         const msgKey = msg.msgKey ?? 'local:'+crypto.randomUUID();
         if (all().some(m=>m.msgKey===msgKey)) return msgKey;
-        const row = {...structuredClone(msg),msgKey,chatId:id,convId,conversationId:convId,
+        const row = {updatedAt:Date.now(),...structuredClone(msg),msgKey,chatId:id,convId,conversationId:convId,
             sender:msg.sender ?? (outgoing ? context().name1 : convId),
             direction:outgoing ? 'outgoing':'incoming', unread:!outgoing};
         state.local.push(row);
@@ -411,7 +425,7 @@ export function createMessageSync(ctx, options = {}) {
         return msgKey;
     }
     return {
-        mount,teardownAll,
+        mount,teardownAll,reload:()=>scan('CHAT_CHANGED'),
         refresh: () => scan('settings'),
         getMessages:convId=>structuredClone(all().filter(m=>m.convId===convId)),
         getUnreadCount:()=>all().filter(m=>m.unread).length,

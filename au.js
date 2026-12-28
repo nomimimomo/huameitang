@@ -3,7 +3,7 @@ import {createWorldbook} from './worldbook-safe.mjs';
 import { sourceSnapshot, pitches, draft, entries, prompt } from './core.mjs';
 
 const ctx=()=>globalThis.SillyTavern?.getContext?.();
-const character=(s)=>s?.characters?.[s.characterId];
+const character=(s)=>s?.groupId==null && s?.characters?.[s.characterId];
 const user=(s)=>({name:s?.name1,description:s?.powerUserSettings?.persona_description});
 const identity=(s)=>JSON.stringify([s?.chatId,character(s)?.avatar,s?.groupId,user(s),s?.powerUserSettings?.persona_description_lorebook]);
 function el(tag,text){const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;}

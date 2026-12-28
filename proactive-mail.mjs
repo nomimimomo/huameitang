@@ -1,3 +1,4 @@
+import {sensitive} from './server-backup.mjs';
 // Pass a live context getter. Persist only the extension-owned per-chat state.
 export function createMail(getContext, states = new Map()) {
     let chatEpoch = 0, pending;
@@ -32,8 +33,13 @@ export function createMail(getContext, states = new Map()) {
         const ac = pending = new AbortController();
         const stale = () => ac.signal.aborted || epoch !== chatEpoch || current() !== id;
         try {
-            const clip = (s, n) => Array.from(String(s ?? '')).slice(-n).join('');
-            const recent = ctx.chat.filter(m => !m.is_system && !m.isPhone).slice(-4)
+            const clip = (s, n) => {
+                const value=String(s ?? '');
+                if(sensitive(value)) return '[已省略敏感内容]';
+                return Array.from(value).slice(-n).join('');
+            };
+            if(draft && sensitive(draft)) return 'failed';
+            const recent = ctx.chat.filter(m => !m.is_system && !m.isPhone && (ctx.groupId==null || (m.is_user || m.original_avatar===options.avatar) && !/<msg\b|shrimp_social|"sender"|\[微信/i.test(m.mes))).slice(-4)
                 .map(m => (m.is_user ? '我' : '角色') + '：' + clip(m.mes, 90));
             const messages = [
                 { role: 'system', content: '以角色身份只回复一条简短手机消息，禁止替用户发言。' + clip(summary, 160) },

@@ -1,5 +1,6 @@
 export const ctx=()=>SillyTavern.getContext()
-export const key=()=>{const c=ctx();return JSON.stringify([c.chatId,c.groupId,c.characterId,c.characters?.[c.characterId]?.avatar])}
+import {resolveScopeKey} from './group-context.mjs'
+export const key=()=>{const c=ctx();return c.groupId!=null?resolveScopeKey(c):JSON.stringify([c.chatId,c.characterId,c.characters?.[c.characterId]?.avatar])}
 export function el(tag,text){let e=document.createElement(tag);if(text!=null)e.textContent=text;return e}
 export function button(t,f){const b=el('button',t);b.type='button';b.onclick=f;return b}
 const refreshers=new Set()
@@ -29,9 +30,9 @@ export function picker(parent,title){
  parent.append(el('label',title),sel)
  return sel
 }
-export async function ask(id,messages,max){
+export async function ask(id,messages,max,signal){
  if(!profiles().some(p=>p.id===id))throw Error('请先选择可用的独立 API 连接')
- const r=await ctx().ConnectionManagerRequestService.sendRequest(id,messages,max,{stream:false,extractData:true,includePreset:false,includeInstruct:false,signal:AbortSignal.timeout(60000)})
+ const r=await ctx().ConnectionManagerRequestService.sendRequest(id,messages,max,{stream:false,extractData:true,includePreset:false,includeInstruct:false,signal:signal?AbortSignal.any([signal,AbortSignal.timeout(60000)]):AbortSignal.timeout(60000)})
  if(typeof r?.content!=='string'||!r.content.trim())throw Error('连接未返回文本')
  return r.content.trim()
 }

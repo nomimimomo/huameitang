@@ -64,7 +64,7 @@ export function mountTalk(root,deps={}){
  function clear(){preview.replaceChildren();details.open=false;epoch++;owner=key();history=[];input.value='';log.replaceChildren();memory.replaceChildren();hint.textContent='';send.disabled=false}
  send.disabled=false;send.onclick=async()=>{
   if(owner!==key()){clear();return}
-  const c=ctx(),ch=c.characters?.[c.characterId],q=input.value.trim(),t=epoch
+  const c=ctx(),ch=c.groupId==null && c.characters?.[c.characterId],q=input.value.trim(),t=epoch
   if(!c.chatId||c.groupId!=null||!ch||!q){hint.textContent='请在单角色聊天输入问题';return}
   send.disabled=true;hint.textContent='讨论中…'
   try{

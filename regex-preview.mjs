@@ -5,7 +5,7 @@ export function listRegex(ctx, engine = {}) {
     const groups = {
         global: (ctx.extensionSettings ?? ctx.extension_settings)?.regex,
         preset,
-        character: ctx.characters?.[ctx.characterId]?.data?.extensions?.regex_scripts,
+        character: ctx.groupId==null && ctx.characters?.[ctx.characterId]?.data?.extensions?.regex_scripts,
     };
     return Object.entries(groups).flatMap(([scope, scripts]) =>
         Array.isArray(scripts) ? scripts.map(script => ({ scope, script: { ...script } })) : []);

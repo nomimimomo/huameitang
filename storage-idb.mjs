@@ -19,6 +19,52 @@ export function mergeMail(...values) {
     return {schemaVersion,local:[...local.values()],read:[...read]};
 }
 
+export function exportLetters(data) {
+    const letters=[];
+    for(const [scope,value] of data) {
+        const read=new Set(value.read);
+        for(const row of value.local) {
+            if(row.chatId!==scope || !row.convId || !row.msgKey?.startsWith('local:') || !row.sender || !['incoming','outgoing'].includes(row.direction)) throw Error('会话标识异常');
+            letters.push({id:row.msgKey,scope,from:row.sender,to:row.convId,text:row.text,
+                subject:row.direction,updatedAt:value.times?.[row.msgKey] ?? row.updatedAt ?? 0,
+                read:read.has(row.msgKey)});
+        }
+    }
+    return letters;
+}
+
+export function applyLetters(data,letters,deletedIds) {
+    const deleted=new Set(deletedIds);
+    const index=new Map();
+    for(const [scope,value] of data) {
+        value.local=value.local.filter(row=>!deleted.has(row.msgKey));
+        value.read=value.read.filter(id=>!deleted.has(id));
+        // The transaction stores tombstones once per account, including unopened chats.
+        for(const row of value.local) index.set(row.msgKey,{scope,row});
+    }
+    for(const {scope,id,from,to,text,subject,updatedAt,read} of letters) {
+        if(deleted.has(id)) continue;
+        if(!scope || !id.startsWith('local:') || !from || !to || !text ||
+            !['incoming','outgoing'].includes(subject)) throw Error('未知信件格式');
+        const existing=index.get(id);
+        if(existing && existing.scope!==scope) throw Error('信件归属冲突');
+        if(!data.has(scope)) data.set(scope,{schemaVersion,local:[],read:[]});
+        const value=data.get(scope);
+        const priorTime=value.times?.[id] ?? existing?.row.updatedAt ?? 0;
+        if(existing && priorTime>updatedAt) continue;
+        if(existing && priorTime===updatedAt && (existing.row.text!==text ||
+            existing.row.sender!==from || existing.row.convId!==to || existing.row.direction!==subject))
+            throw Error('同时间信件冲突');
+        const row={chatId:scope,msgKey:id,sender:from,convId:to,conversationId:to,text,
+            direction:subject,unread:subject==='incoming'};
+        if(existing) Object.assign(existing.row,row);
+        else value.local.push(row);
+        (value.times??={})[id]=updatedAt;
+        value.read=value.read.filter(k=>k!==id);
+        if(read) value.read.push(id);
+    }
+}
+
 export function nativeStore(name) {
     let opening;
     function open() {
@@ -39,7 +85,8 @@ export function nativeStore(name) {
     async function run(table,key,update) {
         const db = await open();
         return new Promise((resolve,reject)=>{
-            const tx=db.transaction(table,update?'readwrite':'readonly');
+            const tx=db.transaction(table==='mail'?['mail','backup']:table,update?'readwrite':'readonly');
+            const meta=table==='mail'?tx.objectStore('backup').get(['server',1]):null;
             const store=tx.objectStore(table), req=store.get(key);
             let result;
             tx.oncomplete=()=>resolve(result);
@@ -47,6 +94,11 @@ export function nativeStore(name) {
             req.onsuccess=()=>{
                 try {
                     result=req.result;
+                    const deletedIds=meta?.result?.deletedIds;
+                    if(deletedIds?.length) {
+                        result??={schemaVersion,local:[],read:[]};
+                        Object.defineProperty(result,'deletedIds',{value:deletedIds});
+                    }
                     if (update) {
                         result=update(result);
                         store.put(result,key);
@@ -67,6 +119,34 @@ export function nativeStore(name) {
             };
         });
     }
+    // Read the entire account consistently. Restore rows and revision in one transaction.
+    run.snapshot=async incoming=>{
+        const db=await open();
+        return new Promise((resolve,reject)=>{
+            const tx=db.transaction(['mail','backup'],incoming?'readwrite':'readonly');
+            const store=tx.objectStore('mail'), meta=tx.objectStore('backup');
+            const keys=store.getAllKeys(), values=store.getAll(), sync=meta.get(['server',1]);
+            let result;
+            tx.onabort=()=>reject(tx.error ?? Error('恢复中止'));
+            tx.oncomplete=()=>resolve(result);
+            sync.onsuccess=()=>{
+                try {
+                    const data=new Map(keys.result.map((k,i)=>[k,check(values.result[i])]));
+                    const prior=sync.result ?? {lastSyncedRevision:0,deletedIds:[]};
+                    if(!incoming) {
+                        result={...prior,letters:exportLetters(data)};
+                        return;
+                    }
+                    if(incoming.revision<prior.lastSyncedRevision) throw Error('远端版本回退');
+                    const deletedIds=[...new Set([...prior.deletedIds,...incoming.payload.deletedIds])];
+                    applyLetters(data,incoming.payload.letters,deletedIds);
+                    for(const [key,value] of data) store.put(value,key);
+                    meta.put({lastSyncedRevision:incoming.revision,deletedIds},['server',1]);
+                    result=data;
+                } catch(e) { tx.abort(); reject(e); }
+            };
+        });
+    };
     return run;
 }
 
@@ -79,8 +159,14 @@ export function createMailbox({scope,legacy,warn,db=nativeStore('hmt:'+scope),mi
         if (locked.has(id)) return;
         if (backup) await db('backup',id,old=>old ?? structuredClone(backup));
         const written=await db('mail',id,old=>{
-            const merged=mergeMail(check(old),value);
-            merged.read=value.read;
+            const deleted=new Set(old?.deletedIds);
+            const merged=mergeMail(check(old),{...value,local:value.local.filter(row=>!deleted.has(row.msgKey))});
+            merged.local=merged.local.filter(row=>!deleted.has(row.msgKey));
+            merged.times=old?.times ?? {};
+            const priorRead=new Set(old?.read), read=new Set(value.read);
+            for(const row of merged.local) if(priorRead.has(row.msgKey)!==read.has(row.msgKey))
+                merged.times[row.msgKey]=Date.now();
+            merged.read=value.read.filter(k=>!deleted.has(k));
             return merged;
         });
         const readback=check(await db('mail',id));
@@ -106,9 +192,12 @@ export function createMailbox({scope,legacy,warn,db=nativeStore('hmt:'+scope),mi
         }
         let value;
         try {
-            value=mergeMail(old,saved,copy,pending.get(id)?.value);
+            const deleted=new Set(saved?.deletedIds);
+            const existing=new Set(Object.keys(saved?.times??{}));
+            const fresh=v=>v && {...v,local:v.local.filter(row=>!deleted.has(row.msgKey) && !existing.has(row.msgKey))};
+            value=mergeMail(fresh(old),saved,fresh(copy),fresh(pending.get(id)?.value));
             value.read=(pending.get(id)?.value ?? copy ?? saved ?? old ?? value).read;
-            if (old || (!saved && copy)) {
+            if (old || ((!saved || !saved.local.length) && copy)) {
                 const written=await persist(id,value,old);
                 if (written && old) {
                     local().setItem(key(id),JSON.stringify(written));
@@ -153,5 +242,15 @@ export function createMailbox({scope,legacy,warn,db=nativeStore('hmt:'+scope),mi
         }
         pending.set(id,{value:snapshot,rows,timer:setTimeout(()=>flush(id),delay)});
     }
-    return {load,save,flush:()=>Promise.all([...pending.keys()].map(flush))};
+    const flushAll=()=>Promise.all([...pending.keys()].map(flush));
+    async function snapshot(incoming) {
+        await flushAll();
+        if(pending.size || locked.size) throw Error('本地写入未完成');
+        const data=await db.snapshot(incoming);
+        if(!incoming) return data;
+        for(const [id,value] of data) {
+            try { local().setItem(key(id),JSON.stringify(value)); } catch(e) { report(e); }
+        }
+    }
+    return {load,save,flush:flushAll,snapshot};
 }
