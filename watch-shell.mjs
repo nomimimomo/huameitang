@@ -7,6 +7,48 @@ function element(tag, parent, text = '') {
     return node;
 }
 
+function renderMessage(bubble, text, item) {
+    if(!item) return element('span',bubble,text);
+    bubble.classList.add('hmt-'+item.kind);
+    switch(item.kind){
+        case 'system':
+            bubble.replaceChildren();
+            element('span',bubble,text);
+            break;
+        case 'money': element('span',bubble,'◇ '+text+' · 只读'); break;
+        case 'voice':
+            element('span',bubble,'▂▅▇▃▆▂  '+item.seconds+' 秒');
+            element('span',bubble,item.body);
+            break;
+        case 'picture': {
+            const desc=element('span',bubble,text);
+            desc.className='hmt-description';
+            // Only simple ST image paths. Never resolve remote URLs.
+            if(/^\/user\/images\/(?:[\w-]+\/)*[\w-]+\.(?:png|jpe?g|webp|gif)$/i.test(item.body)){
+                const img=element('img',bubble);
+                img.alt=text;
+                img.onload=()=>desc.hidden=true;
+                img.onerror=()=>{img.remove();desc.hidden=false;};
+                img.src=new URL(item.body,location.origin).href;
+            }
+            break;
+        }
+        case 'quote':
+            element('span',bubble,item.quote).className='hmt-quote';
+            element('span',bubble,item.body);
+            break;
+        case 'mention': {
+            const line=element('span',bubble);
+            for(const part of text.split(/((?<!\S)@[\p{L}\d_]+)/u)){
+                if(part.startsWith('@')) element('span',line,part).className='hmt-at';
+                else line.append(part);
+            }
+            break;
+        }
+        default: element('span',bubble,text);
+    }
+}
+
 function button(parent, label, action) {
     const node = element('button', parent, label);
     node.type = 'button';
@@ -50,7 +92,7 @@ function applyTheme(root) {
 
 // One instance per active chat. Streams return unsubscribe functions.
 // messages emits {sender,text,page?,silent?,outgoing?}, player emits {title}.
-export function mountWatchShell({ messages, player, send, mountPage, onRead, sync, character, onPage,
+export function mountWatchShell({ richMessage, messages, player, send, mountPage, onRead, sync, character, onPage,
     audioHost = getAudioHost(), clock = { now: () => performance.now(),
         set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) } } = {}) {
     if (document.querySelector('.hmt-watch')) throw Error('请先卸载已有手表');
@@ -233,7 +275,13 @@ export function mountWatchShell({ messages, player, send, mountPage, onRead, syn
             const bubble = element('article', list);
             if (outgoing) bubble.className = 'outgoing';
             else if (name && (group || direction === 'group')) element('strong', bubble, name);
-            element('span', bubble, text);
+            try {
+                renderMessage(bubble,text,page==='role'?null:richMessage?.(text,group || direction==='group'));
+            } catch {
+                bubble.replaceChildren();
+                bubble.className=outgoing?'outgoing':'';
+                element('span',bubble,text);
+            }
         }
         if (silent || outgoing || page === 'role') return;
         if (!sync && !panel.hidden && current === 'conversation') {

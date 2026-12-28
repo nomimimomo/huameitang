@@ -7,7 +7,8 @@ import {bindProfile} from './preset.mjs'
 import {mountWatchShell} from './watch-shell.mjs'
 import {createMessageSync} from './message-sync.mjs'
 import {createMail} from './proactive-mail.mjs'
-import {parseMessages} from './message-parser.mjs'
+import {createMailbox} from './storage-idb.mjs'
+import {parseMessages,richMessage} from './message-parser.mjs'
 
 // No host context, preset, summary or model access in this local view.
 function mountSampleTalk(root,deps){
@@ -87,7 +88,24 @@ function install(demo){
   }
   return {name:ch?.name||c.name2,avatar}
  }
- const sync=demo?null:createMessageSync(live,{storage:host.accountStorage,onError:console.warn,autoYield:()=>config.autoYield!==false})
+ let mailbox
+ if(!demo){
+  const warn=text=>globalThis.toastr?.warning(text) ?? console.warn(text)
+  if(config.schemaVersion!=null && config.schemaVersion!==1){
+   warn('设置版本不兼容，手机消息仅保留在内存中')
+  }else{
+   if(!config.mailScope || !config.schemaVersion){
+    config.schemaVersion=1
+    config.mailScope??=crypto.randomUUID()
+    host.saveSettingsDebounced?.()
+   }
+   mailbox=createMailbox({scope:config.mailScope,legacy:host.accountStorage,warn})
+   const flush=()=>mailbox.flush()
+   window.addEventListener('pagehide',flush)
+   cleanup.push(()=>window.removeEventListener('pagehide',flush))
+  }
+ }
+ const sync=demo?null:createMessageSync(live,{mailbox,onError:console.warn,autoYield:()=>config.autoYield!==false})
  const mail=createMail(live)
  function listen(type,handler){
   const event=host.eventTypes?.[type]
@@ -144,7 +162,7 @@ function install(demo){
    }
   }
  }
- const shell=mountWatchShell({sync,character,
+ const shell=mountWatchShell({richMessage,sync,character,
   async send(key,text,id){
    if(!sync||!id||!live().getCurrentChatId())return false
    return await mail.send(options(id),text)==='sent'

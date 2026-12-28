@@ -196,24 +196,54 @@ export function createMessageSync(ctx, options = {}) {
     const states = new Map(), subscribers = new Set(), undo = [], unbind = [];
     const doc = options.document ?? globalThis.document;
     let prior = new Map();
-    let active = false, revision = 0, id, floors = [], ready;
+    let active = false, scanGen = 0, id, floors = [], ready;
     const current = () => active && id && id === chatId(context()) ? states.get(id) : undefined;
-    const storageKey = () => 'hmt:sync:v1:' + id;
-    function load() {
-        if (!states.has(id)) {
-            let value;
-            try { value = JSON.parse(options.storage?.getItem(storageKey()) ?? 'null'); } catch {}
-            states.set(id, {
-                read:new Set(Array.isArray(value?.read) ? value.read : []),
-                local:Array.isArray(value?.local) ? value.local.filter(x=>x?.chatId===id) : []
-            });
+    const {mailbox}=options;
+    let observer, observed, visible, cache, loading, epoch=0;
+    const painted=new WeakMap();
+    async function load(key,generation) {
+        if (states.has(key)) return states.get(key);
+        const value=mailbox ? await mailbox.load(key) : options.storage?.snapshots?.get(key);
+        const state={read:new Set(value?.read ?? []),local:(value?.local ?? []).filter(x=>x?.chatId===key)};
+        if (id===key && active && generation===epoch) {
+            states.set(key,state);
+            cache=new Map(value?.cache ?? []);
         }
-        return states.get(id);
+        return state;
     }
-    function save(state) {
-        try {
-            options.storage?.setItem(storageKey(), JSON.stringify({read:[...state.read],local:state.local}));
-        } catch (error) { options.onError?.(error); }
+    function save(state,mailChanged=true) {
+        const value={read:[...state.read],local:state.local};
+        if (mailbox) mailbox.save(id,value,[...cache],mailChanged);
+        else if(options.storage) { // in-memory adapter for standalone callers
+            (options.storage.snapshots ??= new Map()).set(id,structuredClone(value));
+        }
+    }
+    const frame=()=>new Promise(resolve=>{
+        if(globalThis.requestAnimationFrame && !doc?.hidden) requestAnimationFrame(resolve);
+        else setTimeout(resolve,16);
+    });
+    function resetObserver() {
+        observer?.disconnect();
+        observer=null;
+        observed=new WeakSet();
+        visible=new Set();
+    }
+    function observe(root) {
+        if(!observer) {
+            const instance=new IntersectionObserver(entries=>{
+                if(instance!==observer || !current()) return;
+                let dirty=false;
+                for(const {target,isIntersecting} of entries) {
+                    if(isIntersecting && !visible.has(target)) { visible.add(target); dirty=true; }
+                    if(!isIntersecting) visible.delete(target);
+                }
+                if(dirty) scan('viewport').catch(options.onError ?? console.warn);
+            },{root,rootMargin:'400px 0px'});
+            observer=instance;
+        }
+        for(const node of root.querySelectorAll(':scope > .mes[mesid]')) {
+            if (!observed.has(node)) { observed.add(node); observer.observe(node); }
+        }
     }
     function all() {
         const state = current();
@@ -228,22 +258,63 @@ export function createMessageSync(ctx, options = {}) {
     function restore() { while (undo.length) undo.pop()(); }
     async function scan(type, index) {
         if (!active) return;
-        const token = ++revision, c = context(), next = chatId(c);
+        if(type==='MORE_MESSAGES_LOADED' && observer && current()) {
+            observe(doc.querySelector('#chat'));
+            return;
+        }
+        const token = ++scanGen, c = context(), next = chatId(c);
         const changed = next !== id || type === 'CHAT_CHANGED';
         if (changed) {
             restore();
             floors = [];
             prior.clear();
+            resetObserver();
+            states.clear();
             id = next;
+            epoch++;
+            loading=id ? load(id,epoch) : null;
             notify('reset',true);
         }
         if (!id) return;
-        const state = load(), previous = new Set(floors.map(m=>m.msgKey));
+        const state = await loading;
+        const valid=()=>active && token===scanGen && next===chatId(context());
+        if(!valid()) return;
+        const previous = new Set(floors.map(m=>m.msgKey));
         const chat = c.chat ?? [];
         // Deletion supplies the new length. Recompute every shifted mesId.
         const count = type === 'MESSAGE_DELETED' && Number.isInteger(index) ? index : chat.length;
-        const batches = await Promise.all(chat.slice(0,count).map(async (floor,mesId) => {
+        const root=doc?.querySelector('#chat');
+        const lazy=count>100 && root && globalThis.IntersectionObserver;
+        if(lazy) observe(root);
+        else if(observer) resetObserver();
+        const viewport=new Set([...visible].filter(n=>root?.contains(n)).map(n=>Number(n.getAttribute('mesid'))));
+        if(type!=='MESSAGE_DELETED' && Number.isInteger(index)) viewport.add(index);
+        const batches=[];
+        // For a long chat, only mounted viewport rows and previously indexed positions
+        // need inspection. Unrendered history stays untouched until ST mounts it.
+        const positions=lazy && type!=='MESSAGE_DELETED'
+            ? [...new Set([...viewport,...cache.keys()])].filter(i=>i>=0 && i<count).sort((a,b)=>a-b)
+            : Array.from({length:count},(_,i)=>i);
+        let start=performance.now();
+        for (const mesId of positions) {
+            if (performance.now()-start>=4) {
+                await frame();
+                if(!valid()) return;
+                start=performance.now();
+            }
+            const floor=chat[mesId];
+            if(!floor) continue;
             const raw = floor.mes, swipeId = floor.swipe_id ?? 0;
+            const signature=JSON.stringify([swipeId,floor.is_user,floor.is_system,c.name1,c.userPersonaName]);
+            const cached=cache.get(mesId);
+            if (cached && cached.raw===raw && cached.signature===signature && cached.rows.every(r=>r.chatId===next)) {
+                batches.push({...cached,mesId,floor});
+                continue;
+            }
+            if(lazy && !viewport.has(mesId) && !(type==='MESSAGE_DELETED' && prior.has(floor))) {
+                cache.delete(mesId);
+                continue;
+            }
             const rows = await Promise.all(parseMessages(floor,c).map(async row => {
                 const convId = String(row.conversationId || row.group ||
                     (row.direction === 'outgoing' ? row.targets[0] : row.sender));
@@ -251,10 +322,15 @@ export function createMessageSync(ctx, options = {}) {
                     row.rawStart+':'+row.rawEnd,norm(row.sender),norm(row.text)].join('|'));
                 return {...row,convId,conversationId:convId,chatId:next,mesId,swipeId,msgKey};
             }));
-            return {raw,rows,mesId,floor};
-        }));
-        if (!active || token !== revision || next !== chatId(context())) return;
-        restore();
+            if(!valid()) return;
+            if(rows.length) cache.set(mesId,{raw,rows,signature});
+            else cache.delete(mesId);
+            batches.push({raw,rows,mesId,floor});
+        }
+        for(const k of cache.keys()) if(k>=count) cache.delete(k);
+        if (!active || token !== scanGen || next !== chatId(context())) return;
+        if(type!=='viewport') restore();
+        save(state,false);
         if (type === 'MESSAGE_DELETED') {
             // ST splices the array in place. Transfer flags by surviving floor identity,
             // including when a duplicate takes the deleted row's exact old key.
@@ -272,11 +348,22 @@ export function createMessageSync(ctx, options = {}) {
         prior = new Map(batches.map(b=>[b.floor,b.rows]));
         floors = batches.flatMap(b=>b.rows);
         for (const {mesId,raw,rows} of batches) {
-            if (!rows.length) continue;
+            if (!rows.length || (lazy && !viewport.has(mesId))) continue;
+            if(performance.now()-start>=4){
+                await frame();
+                if(!valid()) return;
+                start=performance.now();
+            }
             const root = doc?.querySelector('#chat > .mes[mesid="'+mesId+'"] .mes_text');
             if (!root || root.matches(foreign)) continue;
             if (options.autoYield?.() !== false && root.querySelector(foreign)) continue;
+            if(painted.get(root)===rows && root.querySelector('.hmt-bubble')) continue;
+            const mark=undo.length;
             paint(root,raw,rows,options.renderBubble ?? bubble,undo);
+            if(undo.length>mark){
+                painted.set(root,rows);
+                undo.push(()=>painted.delete(root));
+            }
         }
         const added = all().filter(m=>!previous.has(m.msgKey) && m.mesId === Number(index) && m.unread);
         const silent = changed || type !== 'CHARACTER_MESSAGE_RENDERED' || !added.length;
@@ -297,8 +384,11 @@ export function createMessageSync(ctx, options = {}) {
         return ready = scan('mount');
     }
     function teardownAll() {
+        ++epoch;
+        resetObserver();
+        mailbox?.flush();
         active = false;
-        ++revision;
+        ++scanGen;
         restore();
         while (unbind.length) unbind.pop()();
         floors = [];

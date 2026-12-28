@@ -176,6 +176,9 @@ function htmlBlocks(raw, take, aliases) {
 /** Pure floor parser. Multiple rows in one JSON envelope share its raw range. */
 export function parseMessages({ mes, is_user = false, is_system = false }, { name1, userPersonaName } = {}) {
     if (is_system || typeof mes !== 'string') return [];
+    const normalized=/[&\u200b-\u200f\u2060\ufeff]|<(?:think|reasoning)/i.test(mes)
+        ? preprocess(mes) : {text:mes};
+    mes=normalized.text;
     const aliases = new Set([name1, userPersonaName, '你', '我', 'user', '{{user}}'].map(key).filter(Boolean));
     const blocked = exclusions(mes, aliases);
     const claimed = [];
@@ -187,7 +190,7 @@ export function parseMessages({ mes, is_user = false, is_system = false }, { nam
         if (blocked.some(([a, b]) => a <= start && start < b) || negative.test(prefix)) return;
         extract(data => {
             const item = { ...data, sender: clean(data.sender), text: clean(data.text), time: clean(data.time),
-                targets: data.targets ?? [], source, rawStart: start, rawEnd: end };
+                targets: data.targets ?? [], source, rawStart: normalized.offsets?.[start] ?? start, rawEnd: normalized.offsets?.[end] ?? end };
             const direction = route(item, aliases, is_user);
             if (direction) messages.push({ ...item, direction, unread: direction !== 'outgoing' });
         });
@@ -235,4 +238,51 @@ export function parseMessages({ mes, is_user = false, is_system = false }, { nam
         take(m.index, m.index + m[0].length, 'L4', emit => emit(addressed(m[1], m[2])));
     }
     return messages.sort((a, b) => a.rawStart - b.rawStart).map((m, occIndex) => ({ ...m, occIndex }));
+}
+
+// Keep an offset map so decoded protocol boundaries still refer to the original floor.
+function preprocess(raw) {
+    const entities={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:' ',lbrack:'[',rbrack:']',vert:'|',colon:':'};
+    let text='';
+    const offsets=[];
+    for (const match of raw.matchAll(/&(?:#x[\da-f]+|#\d+|[a-z]+);|[\s\S]/gi)) {
+        const token=match[0], name=token.slice(1,-1);
+        const n=name.startsWith('#') ? Number(name.slice(1).replace(/^x/i,'0x')) : NaN;
+        const value=n>0 && n<=0x10ffff && !(n>=0xd800 && n<=0xdfff)
+            ? String.fromCodePoint(n) : (Object.hasOwn(entities,name) ? entities[name] : token);
+        if (/^[\u200b-\u200f\u2060\ufeff]$/.test(value)) continue;
+        text+=value;
+        for(let i=0;i<value.length;i++) offsets.push(match.index);
+    }
+    offsets.push(raw.length);
+    const stack=[];
+    let masked='',last=0;
+    for(const m of text.matchAll(/<(\/?)(think(?:ing)?|reasoning)\b[^>]*>/gi)){
+        if(!m[1]){
+            if(!stack.length) masked+=text.slice(last,m.index);
+            stack.push(m[2].toLowerCase());
+        } else if(stack.at(-1)===m[2].toLowerCase()){
+            stack.pop();
+            if(!stack.length){
+                last=m.index+m[0].length;
+                masked+=' '.repeat(last-masked.length);
+            }
+        }
+    }
+    return {text:stack.length ? masked.padEnd(text.length) : masked+text.slice(last),offsets};
+}
+
+export function richMessage(text,group=false) {
+    if(typeof text!=='string' || /[\r\n<>]/.test(text)) return;
+    if (/^(?:\[撤回\]|.{1,32}撤回了一条消息|\[拍一拍\](?: ?.{1,40})?|.{1,32}拍了拍.{1,32}|\[系统\] ?.+)$/.test(text))
+        return {kind:'system'};
+    const money=text.match(/^\[(转账|红包)\]\s*[¥￥]?(\d{1,9}(?:\.\d{1,2})?)(?:元)?(?:\s+(.+))?$/);
+    if(money && Number(money[2])>0 || /^\[红包\]\s*[\p{L}][^\d]*$/u.test(text)) return {kind:'money'};
+    const voice=text.match(/^\[语音\]\s*([1-9]\d{0,2})(?:秒|s|″|")\s*[:：]?\s*(\S.*)$/);
+    if(voice) return {kind:'voice',seconds:voice[1],body:voice[2]};
+    const picture=text.match(/^\[(图片|照片|表情包)\]\s*(\S.*)$/);
+    if(picture) return {kind:'picture',body:picture[2]};
+    const quote=text.match(/^\[引用[：:]([^\]]+)\]\s*(\S.*)$/);
+    if(quote && quote[1].trim()) return {kind:'quote',quote:quote[1],body:quote[2]};
+    if(group && /(?:^|\s)@[\p{L}\d_]+/u.test(text)) return {kind:'mention'};
 }
