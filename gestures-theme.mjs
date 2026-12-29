@@ -86,15 +86,17 @@ function pointerDrag(el, start, update) {
     const events = binding(el, { touchAction: 'none', userSelect: 'none' });
     let active;
     function release() {
-        const id = active.id;
+        const {id,capture} = active;
         active = null;
-        if (el.hasPointerCapture?.(id) !== false) el.releasePointerCapture?.(id);
+        if (capture.hasPointerCapture?.(id) !== false) capture.releasePointerCapture?.(id);
     }
     events.on('pointerdown', e => {
         if (active || e.isPrimary === false || e.button !== 0) return;
         const data = start(e);
-        el.setPointerCapture(e.pointerId);
-        active = { id: e.pointerId, data };
+        // Keep nested watch buttons as click targets after pointer capture.
+        const capture = e.target?.setPointerCapture ? e.target : el;
+        capture.setPointerCapture(e.pointerId);
+        active = { id: e.pointerId, data, capture };
     });
     events.on('pointermove', e => {
         if (active && active.id === e.pointerId) update(active.data, e, false);

@@ -1,5 +1,7 @@
-import {ask,listenTo} from './common.js';
-import {createWorldbook} from './worldbook-safe.mjs';
+import {runStreamRequest} from './stream-request.mjs'
+import {translate} from './i18n.mjs'
+import {streamOptions,listenTo} from './common.js';
+import {createWorldbook,normalizeSafeEntry} from './worldbook-safe.mjs';
 import { sourceSnapshot, pitches, draft, entries, prompt } from './core.mjs';
 
 const ctx=()=>globalThis.SillyTavern?.getContext?.();
@@ -33,7 +35,22 @@ export function mountAU(container,deps={}){
   const [world,utils]=await Promise.all([import('/scripts/world-info.js'),import('/scripts/utils.js')]);
   host={...world,...utils,get world_names(){return world.world_names}};
  };
- const request=({systemPrompt,prompt})=>(deps.ask??ask)(connection.value,[{role:'system',content:systemPrompt},{role:'user',content:prompt}],5000);
+ let controller;
+ const partial=el('pre'),stop=button(translate(ctx(),'hmt.message.stop'),()=>controller?.abort());
+ partial.className='au-stream';stop.hidden=partial.hidden=true;
+ async function request({systemPrompt,prompt}){
+  const token=epoch,local=controller=new AbortController();
+  partial.textContent='';partial.hidden=false;stop.hidden=stop.disabled=false;
+  partial.scrollIntoView({block:'end'});
+  try{
+   const messages=[{role:'system',content:systemPrompt},{role:'user',content:prompt}];
+   const reply=await runStreamRequest({...streamOptions(connection.value,messages,5000,local.signal,deps.ask),
+    onUpdate(text){if(valid(token)){partial.textContent=text;partial.scrollTop=partial.scrollHeight}}});
+   if(!valid(token)||reply.aborted)throw Error(translate(ctx(),'hmt.message.stopped'));
+   partial.hidden=true;
+   return reply.text;
+  }finally{if(controller===local){stop.hidden=true;controller=null}}
+ }
  const area=el('div');area.className='au-books';
  const hint=el('textarea');hint.placeholder='可选：想试的脑洞、想保留的关系、明确不想要的题材';
  const status=el('p');status.setAttribute('role','status');
@@ -48,7 +65,7 @@ export function mountAU(container,deps={}){
   generate.disabled=busy||!current()||!character(ctx())||ctx()?.groupId!=null;
  }
  async function reset(){
-  epoch++;source=null;finalDraft=null;written=false;results.replaceChildren();
+  controller?.abort();controller=null;partial.textContent='';partial.hidden=stop.hidden=true;epoch++;source=null;finalDraft=null;written=false;results.replaceChildren();
   const s=ctx(),c=character(s);signature=identity(s);area.replaceChildren();status.textContent='';
   if(!c||s.groupId!=null){status.textContent='请先打开一个单角色聊天。';controls();return;}
   const token=epoch;
@@ -105,7 +122,11 @@ export function mountAU(container,deps={}){
    const slug=finalDraft.title.replace(/[^\p{L}\p{N} -]/gu,'').trim().slice(0,32)||'世界观';
    const name='AU '+slug+' '+Array.from(crypto.getRandomValues(new Uint8Array(8)),x=>x.toString(16).padStart(2,'0')).join('');
    const data={entries:{}};
-   for(const item of entries(finalDraft)){const uid=Object.keys(data.entries).length;const e=host?.createWorldInfoEntry?host.createWorldInfoEntry(name,data):(data.entries[uid]={uid});if(!e)throw Error('无法建立世界书条目。');Object.assign(e,{comment:item.title,content:item.content,key:item.keys,keysecondary:[],constant:item.constant,disable:false,excludeRecursion:true,preventRecursion:true});}
+   for(const [uid,item] of entries(finalDraft).entries()){
+    // Scope each trigger to this AU. Never enable generic model keywords alone.
+    const key=[...new Set([item.title,...item.keys].map(word=>'AU·'+slug+'·'+word))];
+    data.entries[uid]=normalizeSafeEntry({uid,comment:item.title,content:item.content,key});
+   }
    return {name,data};
  }
  const download=button('下载独立世界书 JSON',()=>run(async()=>{
@@ -140,6 +161,6 @@ export function mountAU(container,deps={}){
  const unbind=listenTo(events,event,change);
  actions.append(reload,generate,download);
  actions.append(save);
- root.append(summary,hint,desc,area,actions,status,results);container.append(root);reset();
- return {onContextChange:change,onVisibilityChange(v){if(v&&!current())change()},destroy(){epoch++;unbind();root.remove()}};
+ root.append(summary,hint,desc,area,actions,status,stop,partial,results);container.append(root);reset();
+ return {onContextChange:change,onVisibilityChange(v){if(v&&!current())change()},destroy(){controller?.abort();epoch++;unbind();root.remove()}};
 }

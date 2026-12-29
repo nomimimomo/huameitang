@@ -1,3 +1,4 @@
+import {translate} from './i18n.mjs'
 export const ctx=()=>SillyTavern.getContext()
 import {resolveScopeKey} from './group-context.mjs'
 export const key=()=>{const c=ctx();return c.groupId!=null?resolveScopeKey(c):JSON.stringify([c.chatId,c.characterId,c.characters?.[c.characterId]?.avatar])}
@@ -24,7 +25,7 @@ export function profiles(){
 export function picker(parent,title){
  const sel=el('select');sel.setAttribute('aria-label',title)
  const fill=()=>{const id=sel.value,list=profiles()
- sel.replaceChildren(new Option(list.length?'选择独立 API 连接':'请在连接管理器启用并保存配置',''),...list.map(p=>new Option([p.name,p.model].filter(Boolean).join(' · '),p.id)))
+ sel.replaceChildren(new Option(list.length?translate(ctx(),'hmt.settings.profile'):translate(ctx(),'hmt.settings.noProfile'),''),...list.map(p=>new Option([p.name,p.model].filter(Boolean).join(' · '),p.id)))
  sel.value=list.some(p=>p.id===id)?id:''}
  refreshers.add(fill);sel.destroy=()=>refreshers.delete(fill);fill()
  parent.append(el('label',title),sel)
@@ -41,4 +42,12 @@ export function listenTo(bus,type,handler){
  if(!bus||!type)return ()=>{}
  bus.on(type,handler)
  return ()=>(bus.off??bus.removeListener)?.call(bus,type,handler)
+}
+
+export function streamOptions(profileId,messages,maxTokens,signal,ask){
+ if(!ask&&!profiles().some(p=>p.id===profileId))throw Error('请先选择可用的独立 API 连接')
+ const service=ctx().ConnectionManagerRequestService
+ return {profileId,messages,maxTokens,signal:AbortSignal.any([signal,AbortSignal.timeout(60000)]),
+  custom:{extractData:true,includePreset:false,includeInstruct:false},
+  sendRequest:ask?((id,msg,max,opts)=>ask(id,msg,max,opts.signal)):service.sendRequest.bind(service)}
 }

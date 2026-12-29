@@ -1,3 +1,4 @@
+import {translate} from './i18n.mjs'
 import {mountAU} from './au.js'
 import {mountMusic} from './music.js'
 import {mountTalk} from './talk.js'
@@ -19,7 +20,7 @@ function mountSampleTalk(root,deps){
  const input=document.createElement('textarea'),send=document.createElement('button')
  input.placeholder='他为什么没上车？'
  send.type='button'
- send.textContent='查看固定回答'
+ send.textContent=deps.tr('hmt.demo.reply')
  log.setAttribute('role','log')
  let turn=0
  deps.resetDiscussion=()=>{
@@ -42,9 +43,11 @@ function mountSampleTalk(root,deps){
 }
 let active
 function install(demo){
+ const locale=window.SillyTavern?.getContext?.()
+ const tr=(key,...args)=>translate(locale,key,...args)
  const host=demo?{}:window.SillyTavern?.getContext?.()
  if(!host||!document.body)return
- const deps={demo:!!demo}
+ const deps={demo:!!demo,tr}
  let provider
  if(demo){
   provider=demo.createMusicDemo()
@@ -60,8 +63,8 @@ function install(demo){
  async function changeMode(event){
   const b=event.currentTarget
   if(b.disabled)return
-  if(!window.confirm('切换将停止播放、清空未保存的页面内容和本次讨论。'+
-   (demo?'退出本地示例，回到正式功能？':'进入本地双角色示例？仅有合成音乐和固定讨论，不连接账号或模型。')))return
+  if(!window.confirm(tr('hmt.risk.switch')+
+   (demo?tr('hmt.risk.exit'):tr('hmt.risk.enter'))))return
   b.disabled=true
   try{
    const next=demo?null:await import('./demo/music-fixtures.mjs')
@@ -71,7 +74,7 @@ function install(demo){
    active=null
    install(next)?.open()
   }catch{
-   window.alert('模式切换失败，请检查扩展文件和宿主状态后重试。')
+   window.alert(tr('hmt.error.switch'))
   }finally{b.disabled=false}
  }
  const config=demo?{}:(host.extensionSettings.huameitang??={})
@@ -102,7 +105,7 @@ function install(demo){
  if(!demo){
   const warn=text=>globalThis.toastr?.warning(text) ?? console.warn(text)
   if(config.schemaVersion!=null && config.schemaVersion!==1){
-   warn('设置版本不兼容，手机消息仅保留在内存中')
+   warn(tr('hmt.error.version'))
   }else{
    if(!config.mailScope || !config.schemaVersion){
     config.schemaVersion=1
@@ -124,31 +127,31 @@ function install(demo){
   cleanup.push(listenTo(host.eventSource,event,handler))
  }
  if(!demo){
-  for(const [scope,title] of Object.entries({talk:'聊角色与手机来信',music:'一起听',au:'AU 创作'})){
+  for(const [scope,title] of Object.entries({talk:tr('hmt.settings.talk'),music:tr('hmt.nav.music'),au:tr('hmt.settings.au')})){
    const group=el('div')
    settings.append(group)
    const select=connections[scope]=picker(group,title)
    bindProfile(select,scope,ctx)
    cleanup.push(select.destroy)
   }
-  settings.append(button('刷新连接',refresh))
+  settings.append(button(tr('hmt.settings.refresh'),refresh))
   for(const name of ['CONNECTION_PROFILE_UPDATED','CONNECTION_PROFILE_DELETED','CONNECTION_PROFILE_CREATED'])listen(name,refresh)
-  const label=el('label','角色主动来信'),enabled=el('input'),interval=el('input')
+  const label=el('label',tr('hmt.settings.mail')),enabled=el('input'),interval=el('input')
   enabled.type='checkbox'
   enabled.checked=config.enabled===true
   label.prepend(enabled)
   interval.type='number'
   interval.min=1
   interval.value=config.interval||5
-  interval.setAttribute('aria-label','间隔楼层')
+  interval.setAttribute('aria-label',tr('hmt.settings.interval'))
   enabled.onchange=interval.onchange=()=>{
    config.enabled=enabled.checked
    config.interval=Number.isSafeInteger(interval.valueAsNumber)&&interval.valueAsNumber>0?interval.valueAsNumber:5
    interval.value=config.interval
    ctx().saveSettingsDebounced?.()
   }
-  settings.append(label,el('label','间隔楼层'),interval,el('small','手机使用聊角色连接，发送角色简介、近期正文与手机记录。删除配置后需重新选择。'))
-  const coexist=el('label','检测到其他小手机/前端块时自动退让'),yieldInput=el('input')
+  settings.append(label,el('label',tr('hmt.settings.interval')),interval,el('small',tr('hmt.risk.connection')))
+  const coexist=el('label',tr('hmt.settings.yield')),yieldInput=el('input')
   yieldInput.type='checkbox'
   yieldInput.checked=config.autoYield!==false
   yieldInput.onchange=()=>{
@@ -166,7 +169,7 @@ function install(demo){
    if(globalThis.huameitangGenerateInterceptor===wc.onGenerateIntercept)delete globalThis.huameitangGenerateInterceptor
    wc.dispose()
   })
-  const words=el('div'),toggle=el('input'),title=el('label','动态字数')
+  const words=el('div'),toggle=el('input'),title=el('label',tr('hmt.wordCount.title'))
   words.className='hmt-options'
   toggle.type='checkbox'
   toggle.checked=config.wordCount.enabled===true
@@ -179,9 +182,9 @@ function install(demo){
    input.setAttribute('aria-label',name)
    return input
   }
-  const factor=number('字数倍率',1,config.wordCount.multiplier??5)
-  const minimum=number('空输入下限',0,config.wordCount.minWords??0)
-  const row=el('div'),times=el('label','×'),floor=el('label','空输入下限')
+  const factor=number(tr('hmt.wordCount.multiplier'),1,config.wordCount.multiplier??5)
+  const minimum=number(tr('hmt.wordCount.minimum'),0,config.wordCount.minWords??0)
+  const row=el('div'),times=el('label','×'),floor=el('label',tr('hmt.wordCount.minimum'))
   times.append(factor)
   floor.append(minimum)
   row.append(times,floor)
@@ -201,46 +204,46 @@ function install(demo){
     localStorage.setItem('hmt:device',deviceId)
    }catch{/* session-only device ID when storage is blocked */}
    const backup=createServerBackup({ctx:live,deviceId})
-   const box=el('div'),note=el('small'),save=button('备份到酒馆服务端',event=>{if(event.isTrusted)void run(true)}),restore=button('从服务端恢复',()=>run(false))
+   const box=el('div'),note=el('small'),save=button(tr('hmt.backup.save'),event=>{if(event.isTrusted)void run(true)}),restore=button(tr('hmt.backup.restore'),()=>run(false))
    box.className='hmt-backup'
    note.setAttribute('role','status')
-   box.append(el('small','含信件正文与收发信息。多设备请依次操作，同时备份可能互相覆盖。'),save,restore,note)
+   box.append(el('small',tr('hmt.risk.backup')),save,restore,note)
    settings.append(box)
    let busy=false,disposed=false,toast
    cleanup.push(()=>{disposed=true;if(toast)globalThis.toastr?.clear(toast)})
    async function run(upload){
     if(disposed||busy)return
     busy=save.disabled=restore.disabled=true
-    note.textContent=upload?'正在备份…':'正在恢复…'
+    note.textContent=upload?tr('hmt.backup.saving'):tr('hmt.backup.restoring')
     const work=async()=>{
      if(disposed)return
      const local=await mailbox.snapshot()
      if(disposed)return
-     if(upload&&!local.letters.length){note.textContent='本地无信件，未上传';return}
+     if(upload&&!local.letters.length){note.textContent=tr('hmt.backup.empty');return}
      const result=upload?await backup.upload(local):await backup.probeRecovery()
      if(disposed)return
-     if(!result.snapshot){note.textContent='未找到备份';return}
+     if(!result.snapshot){note.textContent=tr('hmt.backup.missing');return}
      await mailbox.snapshot(result.snapshot)
      await sync.reload()
-     note.textContent=(result.written?'已备份': '已合并恢复')+' · '+result.snapshot.payload.letters.length+' 封'
+     note.textContent=tr(result.written?'hmt.backup.saved':'hmt.backup.restored',result.snapshot.payload.letters.length)
      if(!upload)globalThis.toastr?.success(note.textContent)
     }
     try{
      if(navigator.locks)await navigator.locks.request('hmt:backup',work)
      else await work()
     }catch{
-     note.textContent='操作未完成，请检查敏感内容、网络或版本冲突后重试'
+     note.textContent=tr('hmt.error.backup')
      globalThis.toastr?.warning(note.textContent)
     }finally{busy=save.disabled=restore.disabled=false}
    }
    probe=async()=>{
     if((await mailbox.snapshot()).letters.length||disposed)return
     const {count}=await backup.probeRecovery()
-    if(count&&!disposed&&!busy)toast=globalThis.toastr?.info('服务端有 '+count+' 封信，点击合并恢复','话梅糖',{onclick:()=>run(false)})
+    if(count&&!disposed&&!busy)toast=globalThis.toastr?.info(tr('hmt.backup.available',count),'话梅糖',{onclick:()=>run(false)})
    }
   }
  }
- settings.append(button(demo?'退出示例':'本地示例',changeMode))
+ settings.append(button(demo?tr('hmt.settings.exitDemo'):tr('hmt.settings.demo'),changeMode))
  function options(id){
   const c=ctx(),ch=member(c,id),profileId=connections.talk.value
   return {
@@ -254,7 +257,7 @@ function install(demo){
    }
   }
  }
- const shell=mountWatchShell({richMessage,sync,character,
+ const shell=mountWatchShell({ctx:locale,richMessage,sync,character,
   async send(key,text,id){
    if(!sync||!id||!live().getCurrentChatId())return false
    return await mail.send(options(id),text)==='sent'
@@ -268,7 +271,7 @@ function install(demo){
     else pages.role=mountTalk(list,{connection:connections.talk,input:row.querySelector('textarea'),send:row.querySelector('button')})
    }
    if(demo && key==='conversation')page.querySelector('.hmt-compose').hidden=true
-   if(demo && ['conversation','create'].includes(key))list.append(el('p','示例仅提供听歌与讨论'))
+   if(demo && ['conversation','create'].includes(key))list.append(el('p',tr('hmt.demo.only')))
    if(!demo && key==='manage')pages.manage=mountStatus(list)
    if(!demo && key==='create')pages.create={list}
   },

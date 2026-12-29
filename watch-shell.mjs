@@ -1,3 +1,5 @@
+import {bindWatchSnap,bindSheetHandle,bindListPullToClose,resolveExtremeThemeColors} from './gestures-theme.mjs'
+import {translate} from './i18n.mjs'
 import { getAudioHost } from './audio-host.mjs';
 
 function element(tag, parent, text = '') {
@@ -7,7 +9,7 @@ function element(tag, parent, text = '') {
     return node;
 }
 
-function renderMessage(bubble, text, item) {
+function renderMessage(bubble, text, item, tr) {
     if(!item) return element('span',bubble,text);
     bubble.classList.add('hmt-'+item.kind);
     switch(item.kind){
@@ -15,9 +17,9 @@ function renderMessage(bubble, text, item) {
             bubble.replaceChildren();
             element('span',bubble,text);
             break;
-        case 'money': element('span',bubble,'◇ '+text+' · 只读'); break;
+        case 'money': element('span',bubble,'◇ '+text+' · '+tr('hmt.message.readonly')); break;
         case 'voice':
-            element('span',bubble,'▂▅▇▃▆▂  '+item.seconds+' 秒');
+            element('span',bubble,'▂▅▇▃▆▂  '+item.seconds+' '+tr('hmt.message.seconds'));
             element('span',bubble,item.body);
             break;
         case 'picture': {
@@ -57,44 +59,29 @@ function button(parent, label, action) {
     return node;
 }
 
-// Resolve translucent theme colors over a known opaque base, including text alpha.
 function applyTheme(root) {
-    const css = getComputedStyle(root);
-    const ctx = document.createElement('canvas').getContext('2d');
-    function paint(color) {
-        ctx.fillStyle = color;
-        ctx.fillRect(0, 0, 1, 1);
-        return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3);
-    }
-    function luminance(rgb) {
-        return rgb.reduce((sum, value, i) => {
-            const v = value / 255;
-            return sum + [0.2126, 0.7152, 0.0722][i] *
-                (v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
-        }, 0);
-    }
-    const theme = name => css.getPropertyValue('--SmartTheme' + name).trim();
-    paint('#222');
-    const tint = theme('BlurTintColor') || '#222';
-    paint(tint);
-    const bg = paint(tint);
-    const l = luminance(bg);
-    const rgb = values => 'rgb(' + values.join(',') + ')';
-    root.style.setProperty('--watch-bg', rgb(bg));
-    for (const name of ['BodyColor', 'QuoteColor', 'EmColor']) {
-        paint(rgb(bg));
-        const fg = paint(theme(name) || theme('BodyColor') || '#fff');
-        const f = luminance(fg);
-        const ratio = (Math.max(l, f) + .05) / (Math.min(l, f) + .05);
-        root.style.setProperty('--watch-' + name, ratio >= 4.5 ? rgb(fg) : l > .179 ? '#000' : '#fff');
-    }
+    const css=getComputedStyle(root);
+    const bgRgba=css.getPropertyValue('--SmartThemeBlurTintColor').trim() || '#222';
+    const fgRgba=css.getPropertyValue('--SmartThemeBodyColor').trim() || '#fff';
+    let colors;
+    try {
+        colors=resolveExtremeThemeColors({bgRgba,fgRgba});
+        // Preserve the original high-contrast black/white ink for identical theme colors.
+        if(bgRgba===fgRgba) colors=resolveExtremeThemeColors({bgRgba,
+            fgRgba:colors.fgRgba==='#111111' || colors.fgRgba==='#000000' ? '#000' : '#fff'});
+    } catch { colors=resolveExtremeThemeColors({bgRgba:'#222',fgRgba:'#fff'}); }
+    root.style.setProperty('--watch-bg',colors.bgRgba);
+    root.style.setProperty('--edge',colors.borderRgba);
+    for(const name of ['BodyColor','QuoteColor','EmColor'])
+        root.style.setProperty('--watch-'+name,colors.fgRgba);
 }
 
 // One instance per active chat. Streams return unsubscribe functions.
 // messages emits {sender,text,page?,silent?,outgoing?}, player emits {title}.
-export function mountWatchShell({ richMessage, messages, player, send, mountPage, onRead, sync, character, onPage,
+export function mountWatchShell({ ctx, richMessage, messages, player, send, mountPage, onRead, sync, character, onPage,
     audioHost = getAudioHost(), clock = { now: () => performance.now(),
         set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) } } = {}) {
+    const tr=(key,...args)=>translate(ctx,key,...args);
     if (document.querySelector('.hmt-watch')) throw Error('请先卸载已有手表');
     const root = element('div', document.body);
     root.tabIndex = -1;
@@ -106,7 +93,7 @@ export function mountWatchShell({ richMessage, messages, player, send, mountPage
     const toggle = button(face, '', async () => {
         try { await audioHost.toggle(); }
         catch (e) {
-            toggle.title = e?.name === 'NotAllowedError' ? '点击继续播放' : '播放失败，请重新选歌';
+            toggle.title = e?.name === 'NotAllowedError' ? tr('hmt.watch.resume') : tr('hmt.watch.playFailed');
             toggle.setAttribute('aria-label', toggle.title);
             toggle.textContent = '▶';
             open('music');
@@ -124,20 +111,33 @@ export function mountWatchShell({ richMessage, messages, player, send, mountPage
     mask.onclick = close;
     const panel = element('section', root);
     mask.hidden = panel.hidden = true;
+    const handle=element('div',panel);
+    handle.className='hmt-handle';
     const header = element('header', panel);
-    const back = button(header, '返回', () => open('home'));
+    const back = button(header, tr('hmt.nav.back'), () => open('home'));
     const heading = element('strong', header);
-    const expand = button(header, '全屏', () => {
-        expand.textContent = panel.classList.toggle('full') ? '半屏' : '全屏';
+    const expand = button(header, tr('hmt.nav.full'), () => {
+        expand.textContent = panel.classList.toggle('full') ? tr('hmt.nav.half') : tr('hmt.nav.full');
     });
-    button(header, '收起', close);
+    button(header, tr('hmt.nav.close'), close);
     const nav = element('nav', panel);
     const pages = {}, tabs = {}, feeds = {};
     const cleanups = [];
+    const sheet={
+        getState:()=>panel.hidden?'watch':panel.classList.contains('full')?'full':'half',
+        onDrag:dy=>panel.style.translate='0 '+dy+'px',
+        onSnap(state){
+            panel.style.translate='';
+            if(state==='watch')return close();
+            panel.classList.toggle('full',state==='full');
+            expand.textContent=tr(state==='full'?'hmt.nav.half':'hmt.nav.full');
+        }
+    };
+    cleanups.push(bindSheetHandle(handle,sheet));
     let selected, latest, generation = 0;
     const drafts = new Map();
-    const labels = { home: '此刻', music: '一起听', create: '创作', settings: '设置', manage: '管理',
-        conversation: '消息', role: '聊角色' };
+    const labels = { home: tr('hmt.nav.home'), music: tr('hmt.nav.music'), create: tr('hmt.nav.create'), settings: tr('hmt.nav.settings'), manage: tr('hmt.nav.manage'),
+        conversation: tr('hmt.nav.conversation'), role: tr('hmt.nav.role') };
     let current = 'home', unread = 0, timer, first, last, count = 0, disposed = false;
     for (const [key, label] of Object.entries(labels)) {
         const page = pages[key] = element('div', panel);
@@ -149,17 +149,18 @@ export function mountWatchShell({ richMessage, messages, player, send, mountPage
         if (key === 'home') {
             const group = feeds.home = element('div', list);
             group.className = 'hmt-home';
-            button(group, '消息', () => selectConversation(latest));
-            button(group, '聊角色', () => open('role'));
-            if(sync) button(group, '管理', () => open('manage'));
+            button(group, tr('hmt.nav.conversation'), () => selectConversation(latest));
+            button(group, tr('hmt.nav.role'), () => open('role'));
+            if(sync) button(group, tr('hmt.nav.manage'), () => open('manage'));
         }
         if (['conversation', 'role'].includes(key)) {
+            cleanups.push(bindListPullToClose(list,sheet));
             const row = element('div', page);
             row.className = 'hmt-compose';
             const input = element('textarea', row);
             input.rows = 1;
             input.setAttribute('aria-label', label);
-            const submit = button(row, '发送', async () => {
+            const submit = button(row, tr('hmt.message.send'), async () => {
                 const draft = input.value, token = generation;
                 if (!draft.trim() || submit.disabled) return;
                 submit.disabled = true;
@@ -167,8 +168,8 @@ export function mountWatchShell({ richMessage, messages, player, send, mountPage
                     if (await send(key, draft, selected) === false) throw Error();
                     if (token !== generation) return;
                     if (input.value === draft) input.value = '';
-                    submit.textContent = '发送';
-                } catch { if(token===generation) submit.textContent = '重试'; }
+                    submit.textContent = tr('hmt.message.send');
+                } catch { if(token===generation) submit.textContent = tr('hmt.error.retry'); }
                 finally { submit.disabled = false; }
             });
             submit.disabled = !send;
@@ -185,7 +186,7 @@ export function mountWatchShell({ richMessage, messages, player, send, mountPage
                 selected = id;
                 ++generation;
                 compose.value = drafts.get(id) || '';
-                pages.conversation.querySelector('button').textContent = '发送';
+                pages.conversation.querySelector('button').textContent = tr('hmt.message.send');
             }
         }
         open('conversation');
@@ -214,7 +215,7 @@ export function mountWatchShell({ richMessage, messages, player, send, mountPage
         const home = feeds.home;
         home.querySelectorAll('[data-conv]').forEach(n=>n.remove());
         for(const g of groups){
-            const b=button(home,g.convId+(g.unread?' · '+g.unread+' 未读':''),()=>selectConversation(g.convId));
+            const b=button(home,g.convId+(g.unread?' · '+tr('hmt.watch.unread',g.unread):''),()=>selectConversation(g.convId));
             b.dataset.conv=g.convId;
         }
         const list = feeds.conversation;
@@ -264,6 +265,7 @@ export function mountWatchShell({ richMessage, messages, player, send, mountPage
         position();
     }
     function close() {
+        panel.style.translate='';
         mask.hidden = panel.hidden = true;
         onPage?.();
         position();
@@ -276,7 +278,7 @@ export function mountWatchShell({ richMessage, messages, player, send, mountPage
             if (outgoing) bubble.className = 'outgoing';
             else if (name && (group || direction === 'group')) element('strong', bubble, name);
             try {
-                renderMessage(bubble,text,page==='role'?null:richMessage?.(text,group || direction==='group'));
+                renderMessage(bubble,text,page==='role'?null:richMessage?.(text,group || direction==='group'),tr);
             } catch {
                 bubble.replaceChildren();
                 bubble.className=outgoing?'outgoing':'';
@@ -298,7 +300,7 @@ export function mountWatchShell({ richMessage, messages, player, send, mountPage
         count++;
         if(!sync) badge.textContent = ++unread > 99 ? '99+' : unread;
         badge.hidden = false;
-        sender.textContent = (count > 1 ? count + ' 条 · ' : '') + (name || '消息');
+        sender.textContent = (count > 1 ? tr('hmt.message.count',count) + ' · ' : '') + (name || tr('hmt.nav.conversation'));
         snippet.textContent = text;
         preview.hidden = false;
         track.hidden = true;
@@ -311,7 +313,7 @@ export function mountWatchShell({ richMessage, messages, player, send, mountPage
     function playback(audio) {
         const paused = audio.paused || audio.ended;
         toggle.textContent = paused ? '▶' : 'Ⅱ';
-        toggle.title = paused ? '播放' : '暂停';
+        toggle.title = paused ? tr('hmt.watch.play') : tr('hmt.watch.pause');
         toggle.setAttribute('aria-label', toggle.title);
     }
     function updatePlayer({ title } = {}) {
@@ -341,19 +343,23 @@ export function mountWatchShell({ richMessage, messages, player, send, mountPage
 
     const viewport = window.visualViewport;
     const forms = [...document.querySelectorAll('#form_sheld, #send_form')];
-    let preferred, drag, moved=false;
+    let preferred, origin, moved=false;
     face.addEventListener('pointerdown',e=>{
+        origin={x:e.clientX,y:e.clientY};
         moved=false;
-        e.target.setPointerCapture(e.pointerId);
-        drag={id:e.pointerId, y:e.clientY, top:face.getBoundingClientRect().top};
     });
     face.addEventListener('pointermove',e=>{
-        if(drag?.id!==e.pointerId || Math.abs(e.clientY-drag.y)<5 && !moved)return;
-        moved=true;
-        preferred=drag.top+e.clientY-drag.y;
-        position();
+        if(origin && Math.hypot(e.clientX-origin.x,e.clientY-origin.y)>=5)moved=true;
     });
-    face.onpointerup=face.onpointercancel=()=>{drag=null};
+    cleanups.push(bindWatchSnap(face,{onPosition({x,y,snapped}){
+        if(snapped)origin=null;
+        if(!moved)return;
+        preferred=y;
+        const left=x<innerWidth/2;
+        face.style.left=snapped?(left?'calc(16px + env(safe-area-inset-left, 0px))':'auto'):x+'px';
+        face.style.right=snapped&&!left?'calc(16px + env(safe-area-inset-right, 0px))':'auto';
+        position();
+    }}));
     face.addEventListener('click',e=>{if(moved){e.stopPropagation();moved=false}},true);
     let frame;
     function schedulePosition() {
