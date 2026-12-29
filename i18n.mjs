@@ -1,5 +1,15 @@
 // Inline [zh-cn, en] pairs keep imports synchronous and offline. Tests check both catalogs.
 const messages = {
+    'hmt.mail.empty': ["未找到消息","No messages found"],
+    'hmt.mail.missing': ["找不到原消息","Message unavailable"],
+    'hmt.mail.floor': ["正文","Source"],
+    'hmt.mail.export': ["导出 Markdown","Export Markdown"],
+    'hmt.mail.unpin': ["取消置顶","Unpin"],
+    'hmt.mail.pin': ["置顶","Pin"],
+    'hmt.mail.menu': ["会话菜单","Conversation menu"],
+    'hmt.mail.search': ["搜索消息","Search messages"],
+    'hmt.settings.shortcut': ["快捷键 Alt+Shift+P","Shortcut Alt+Shift+P"],
+    'hmt.settings.duck': ["角色朗读时压低音乐","Lower music during narration"],
     'hmt.nav.home': ["此刻","Now"],
     'hmt.nav.music': ["一起听","Listen together"],
     'hmt.nav.create': ["创作","Create"],

@@ -1,3 +1,5 @@
+import {getAudioHost} from './audio-host.mjs'
+import {createAudioDucking} from './audio-ducking.mjs'
 import {translate} from './i18n.mjs'
 import {mountAU} from './au.js'
 import {mountMusic} from './music.js'
@@ -151,6 +153,36 @@ function install(demo){
    ctx().saveSettingsDebounced?.()
   }
   settings.append(label,el('label',tr('hmt.settings.interval')),interval,el('small',tr('hmt.risk.connection')))
+  const audio=getAudioHost().audio
+  if(Number.isFinite(config.baseVolume)){
+   try{audio.volume=config.baseVolume}catch{} // Read-only media volume.
+  }
+  let base=audio.volume
+  const duck=createAudioDucking({musicAudio:audio,getBaseVolume:()=>base,
+   isEnabled:()=>config.duck!==false,pauseFallback:true})
+  function rememberVolume(){
+   if(duck.active||audio.volume===base)return
+   config.baseVolume=base=audio.volume
+   ctx().saveSettingsDebounced?.()
+  }
+  audio.addEventListener('volumechange',rememberVolume)
+  cleanup.push(()=>{
+   audio.removeEventListener('volumechange',rememberVolume)
+   duck.restoreNow()
+   duck.dispose()
+  })
+  for(const key of ['duck','shortcut']){
+   const option=el('label',tr('hmt.settings.'+key)),box=el('input')
+   box.type='checkbox'
+   box.checked=config[key]!==false
+   box.onchange=()=>{
+    config[key]=box.checked
+    if(key==='duck'&&!box.checked)duck.restoreNow()
+    ctx().saveSettingsDebounced?.()
+   }
+   option.prepend(box)
+   settings.append(option)
+  }
   const coexist=el('label',tr('hmt.settings.yield')),yieldInput=el('input')
   yieldInput.type='checkbox'
   yieldInput.checked=config.autoYield!==false
@@ -258,6 +290,11 @@ function install(demo){
   }
  }
  const shell=mountWatchShell({ctx:locale,richMessage,sync,character,
+  getToggleShortcut:()=>config.shortcut===false?false:'Alt+Shift+P',
+  threadKey:id=>JSON.stringify([live().getCurrentChatId(),id]),
+  threadMeta:config.thread_meta??={},
+  saveThreads:()=>ctx().saveSettingsDebounced?.(),
+  showMoreMessages:async delta=>(await import('/script.js')).showMoreMessages(delta),
   async send(key,text,id){
    if(!sync||!id||!live().getCurrentChatId())return false
    return await mail.send(options(id),text)==='sent'

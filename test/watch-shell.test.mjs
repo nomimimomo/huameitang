@@ -20,7 +20,7 @@ test('watch shell with synthetic host', async t => {
                 if (path === '/') return route.fulfill({contentType:'text/html',body:
                     '<!doctype html><meta charset=utf-8><link rel=stylesheet href="/watch-shell.css">' +
                     '<div id=form_sheld style="position:fixed;bottom:0;height:64px"><textarea id=send_textarea></textarea></div>'});
-                if (!['/watch-shell.css','/watch-shell.mjs','/audio-host.mjs','/gestures-theme.mjs','/i18n.mjs'].includes(path)) return route.abort();
+                if (!['/watch-shell.css','/watch-shell.mjs','/audio-host.mjs','/gestures-theme.mjs','/i18n.mjs','/keyboard-ime.mjs','/mail-search-export.mjs'].includes(path)) return route.abort();
                 return route.fulfill({ contentType:path.endsWith('css')?'text/css':'text/javascript',
                     body:readFileSync(new URL('..'+path,import.meta.url)) });
             });

@@ -1,3 +1,6 @@
+import {bindGlobalShortcuts, bindImeSafeSubmit, isStOverlayOpen} from './keyboard-ime.mjs';
+import {buildSearchIndex, searchIndexChunked, buildHighlightFragment, jumpToHostFloor,
+    sortConversations, formatCleanExport, sanitizeFilename, triggerSafeDownload} from './mail-search-export.mjs';
 import {bindWatchSnap,bindSheetHandle,bindListPullToClose,resolveExtremeThemeColors} from './gestures-theme.mjs'
 import {translate} from './i18n.mjs'
 import { getAudioHost } from './audio-host.mjs';
@@ -79,6 +82,7 @@ function applyTheme(root) {
 // One instance per active chat. Streams return unsubscribe functions.
 // messages emits {sender,text,page?,silent?,outgoing?}, player emits {title}.
 export function mountWatchShell({ ctx, richMessage, messages, player, send, mountPage, onRead, sync, character, onPage,
+    threadKey = id => id, threadMeta = {}, saveThreads, showMoreMessages, getToggleShortcut,
     audioHost = getAudioHost(), clock = { now: () => performance.now(),
         set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) } } = {}) {
     const tr=(key,...args)=>translate(ctx,key,...args);
@@ -173,12 +177,94 @@ export function mountWatchShell({ ctx, richMessage, messages, player, send, moun
                 finally { submit.disabled = false; }
             });
             submit.disabled = !send;
+            if (key === 'conversation') cleanups.push(bindImeSafeSubmit(input,
+                () => submit.click(), {isMobile:ctx?.isMobile?.()}));
         } else if(key!=='manage') tabs[key] = button(nav, label, () => open(key));
         cleanups.push(mountPage?.(key, list, audioHost, page));
     }
 
     const compose = pages.conversation.querySelector('textarea');
+    const feed = feeds.conversation;
+    const tools = element('div',feed);
+    tools.className='hmt-mail-tools';
+    tools.hidden=!sync;
+    const bar=element('div',tools);
+    const search=element('input',bar);
+    search.type='search';
+    search.placeholder=tr('hmt.mail.search');
+    search.setAttribute('aria-label',search.placeholder);
+    const actions=element('div',tools);
+    actions.hidden=true;
+    const menu=button(bar,'⋯',()=>{actions.hidden=!actions.hidden});
+    menu.setAttribute('aria-label',tr('hmt.mail.menu'));
+    const pin=button(actions,'',()=>{
+        const chatKey=threadKey(selected), now=Date.now();
+        if(threadMeta[chatKey]?.pinned) delete threadMeta[chatKey];
+        else threadMeta[chatKey]={chatKey,pinned:true,pinnedAt:now,updatedAt:now};
+        saveThreads?.();
+        actions.hidden=true;
+        snapshot();
+    });
+    button(actions,tr('hmt.mail.export'),()=>{
+        const rows=sync.getMessages(selected).map(m=>({
+            sender:m.sender, text:m.text,
+            formattedTime:m.time || (m.updatedAt ? new Date(m.updatedAt).toLocaleString() : '')
+        }));
+        triggerSafeDownload(formatCleanExport(rows,{title:selected}),sanitizeFilename(selected,'md'),'md');
+        actions.hidden=true;
+    });
+    const results=element('div',feed);
+    results.className='hmt-results';
+    const bubbles=new Map();
+    let job, debounce;
+    function cancelSearch(){
+        clearTimeout(debounce);
+        job?.abort();
+        results.replaceChildren();
+    }
+    cleanups.push(cancelSearch);
+    function resetSearch(){
+        cancelSearch();
+        search.value='';
+        actions.hidden=true;
+        feed.classList.remove('hmt-searching');
+    }
+    function scheduleSearch(){
+        cancelSearch();
+        const query=search.value.trim();
+        feed.classList.toggle('hmt-searching',!!query);
+        if(!query)return;
+        job=new AbortController();
+        const {signal}=job;
+        debounce=setTimeout(async()=>{
+            try{
+                const index=buildSearchIndex(sync.getMessages(selected).reverse());
+                const hits=await searchIndexChunked(index,query,{signal});
+                if(signal.aborted)return;
+                if(!hits.length)results.textContent=tr('hmt.mail.empty');
+                for(const hit of hits){
+                    const row=element('div',results);
+                    const locate=button(row,'',()=>{
+                        const bubble=bubbles.get(hit.id);
+                        if(!bubble)return globalThis.toastr?.info(tr('hmt.mail.missing'));
+                        resetSearch();
+                        bubble.scrollIntoView({block:'center'});
+                        bubble.animate?.([{opacity:.45},{opacity:1}],500);
+                    });
+                    element('span',locate).append(buildHighlightFragment(hit.sender+' · '+hit.text,query));
+                    if(Number.isInteger(hit.mesId))button(row,tr('hmt.mail.floor'),async()=>{
+                        const result=await jumpToHostFloor(hit.mesId,{showMoreMessages});
+                        if(disposed)return;
+                        if(result.ok)close();
+                        else globalThis.toastr?.info(tr('hmt.mail.missing'));
+                    });
+                }
+            }catch(error){if(!signal.aborted)console.warn(error)}
+        },210);
+    }
+    search.oninput=()=>{feed.scrollTop=0;scheduleSearch()};
     function selectConversation(id) {
+        resetSearch();
         if (sync) {
             id ||= character()?.name;
             if (selected !== id) {
@@ -186,7 +272,7 @@ export function mountWatchShell({ ctx, richMessage, messages, player, send, moun
                 selected = id;
                 ++generation;
                 compose.value = drafts.get(id) || '';
-                pages.conversation.querySelector('button').textContent = tr('hmt.message.send');
+                pages.conversation.querySelector('.hmt-compose button').textContent = tr('hmt.message.send');
             }
         }
         open('conversation');
@@ -194,6 +280,7 @@ export function mountWatchShell({ ctx, richMessage, messages, player, send, moun
     function snapshot(event = {}) {
         if(event.type === 'reset'){
             ++generation;
+            resetSearch();
             selected = latest = undefined;
             drafts.clear();
             compose.value = '';
@@ -214,18 +301,27 @@ export function mountWatchShell({ ctx, richMessage, messages, player, send, moun
         }
         const home = feeds.home;
         home.querySelectorAll('[data-conv]').forEach(n=>n.remove());
-        for(const g of groups){
+        const threads=groups.map((g,i)=>({...g,chatKey:threadKey(g.convId),lastMessageAt:g.lastMessage.updatedAt??i}));
+        for(const g of sortConversations(threads,threadMeta)){
             const b=button(home,g.convId+(g.unread?' · '+tr('hmt.watch.unread',g.unread):''),()=>selectConversation(g.convId));
             b.dataset.conv=g.convId;
+            if(threadMeta[g.chatKey]?.pinned)b.prepend(tr('hmt.mail.pin')+' · ');
         }
         const list = feeds.conversation;
         const oldTop=list.scrollTop;
-        list.replaceChildren();
-        for(const m of sync.getMessages(selected)) receive({...m,silent:true,outgoing:m.direction==='outgoing'});
+        menu.disabled=!selected;
+        pin.textContent=tr(threadMeta[threadKey(selected)]?.pinned?'hmt.mail.unpin':'hmt.mail.pin');
+        bubbles.clear();
+        list.querySelectorAll('article').forEach(node=>node.remove());
+        for(const m of sync.getMessages(selected)){
+            receive({...m,silent:true,outgoing:m.direction==='outgoing'});
+            bubbles.set(m.msgKey,list.lastElementChild);
+        }
+        scheduleSearch();
         list.scrollTop=oldTop;
         if(!panel.hidden && current==='conversation'){
             if(groups.some(g=>g.convId===selected && g.unread)) sync.markRead(selected);
-            if(fresh.length || event.type==='outgoing')list.scrollTop=list.scrollHeight;
+            if(!search.value && (fresh.length || event.type==='outgoing'))list.scrollTop=list.scrollHeight;
         }
         for(const m of fresh) if(panel.hidden || current!=='conversation' || m.convId!==selected)
             receive({...m,noticeOnly:true});
@@ -243,6 +339,7 @@ export function mountWatchShell({ ctx, richMessage, messages, player, send, moun
         if (disposed || !Object.hasOwn(pages, key)) return;
         retract();
         mask.hidden = panel.hidden = false;
+        if(current==='conversation' && key!==current)resetSearch();
         pages[current].hidden = true;
         pages[key].hidden = false;
         current = key;
@@ -265,6 +362,7 @@ export function mountWatchShell({ ctx, richMessage, messages, player, send, moun
         position();
     }
     function close() {
+        resetSearch();
         panel.style.translate='';
         mask.hidden = panel.hidden = true;
         onPage?.();
@@ -412,9 +510,18 @@ export function mountWatchShell({ ctx, richMessage, messages, player, send, moun
         root.addEventListener(type, event => {
             if (face.contains(event.target) || event.target.closest('button')) event.preventDefault();
         }, true);
-    root.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && !event.isComposing) tabs[current] ? close() : open('home');
-    });
+    cleanups.push(bindGlobalShortcuts({
+        isOpen:()=>!panel.hidden,
+        isInsidePhone:node=>node instanceof Node && root.contains(node),
+        getToggleShortcut:()=>isStOverlayOpen()?false:(getToggleShortcut?.()??'Alt+Shift+P'),
+        onToggle:()=>panel.hidden?open('home'):close(),
+        onEscapeStep(){
+            if(!actions.hidden)actions.hidden=true;
+            else if(search.value)resetSearch();
+            else if(!tabs[current])open('home');
+            else close();
+        }
+    }));
     return { root, open, close, receive, updatePlayer, refreshTheme, destroy() {
         if (disposed) return;
         disposed = true;

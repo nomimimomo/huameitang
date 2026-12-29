@@ -234,3 +234,14 @@
 }
 
 .hmt-watch .au-stream { height:min(18dvh, 112px); overflow:auto; }
+
+.hmt-watch header strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.hmt-watch .hmt-feed .hmt-mail-tools { position:sticky; top:0; z-index:1; background:var(--watch-bg); }
+.hmt-watch .hmt-feed :is(.hmt-mail-tools,.hmt-results) > div { flex-direction:row; align-items:center; }
+.hmt-watch .hmt-feed .hmt-mail-tools input,
+.hmt-watch .hmt-feed .hmt-results button:first-child { flex:1; min-width:0; text-align:start; }
+.hmt-watch .hmt-feed :is(.hmt-mail-tools,.hmt-results) button { width:auto; }
+.hmt-watch .hmt-results span { min-width:0; overflow-wrap:anywhere; }
+.hmt-watch .hmt-hl { background:#ffe58a; color:#221900; }
+.hmt-watch .hmt-searching article { display:none; }
+.hmt-watch .hmt-feed .hmt-results:empty { display:none; }

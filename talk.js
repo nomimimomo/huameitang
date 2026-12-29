@@ -1,6 +1,7 @@
 import {runStreamRequest} from './stream-request.mjs'
 import {translate} from './i18n.mjs'
 import {readJournal} from './journal-reader.mjs'
+import {bindImeSafeSubmit} from './keyboard-ime.mjs'
 import {streamOptions,listenTo,ctx,el,button,key} from './common.js'
 import {references} from './preset.mjs'
 export function mountTalk(root,deps={}){
@@ -105,7 +106,8 @@ export function mountTalk(root,deps={}){
  root.append(sources,log,hint)
  log.className='hmt-log'
  log.setAttribute('role','log')
+ const unbindSubmit=bindImeSafeSubmit(input,()=>{if(!send.hidden)send.click()},{isMobile:ctx().isMobile?.()})
  const {eventSource,eventTypes}=ctx()
  reload();const unbind=listenTo(eventSource,eventTypes?.CHAT_CHANGED,change)
- return {onContextChange:change,onVisibilityChange(v){if(v&&owner!==key())change();else if(v)inspect()},destroy(){clear();unbind();stop.remove();root.replaceChildren()}}
+ return {onContextChange:change,onVisibilityChange(v){if(v&&owner!==key())change();else if(v)inspect()},destroy(){unbindSubmit();clear();unbind();stop.remove();root.replaceChildren()}}
 }
