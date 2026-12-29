@@ -1,3 +1,26 @@
+// Shared ST entry template plus uid. Never spread host-specific fields into a save.
+export function normalizeSafeEntry(entry) {
+    const safe = {
+        uid: 0, key: [], keysecondary: [], comment: '', content: '',
+        constant: false, vectorized: false, selective: true, selectiveLogic: 3,
+        addMemo: false, order: 100, position: 0, disable: false, ignoreBudget: false,
+        excludeRecursion: true, preventRecursion: true,
+        matchPersonaDescription: false, matchCharacterDescription: false,
+        matchCharacterPersonality: false, matchCharacterDepthPrompt: false,
+        matchScenario: false, matchCreatorNotes: false,
+        delayUntilRecursion: 0, probability: 100, useProbability: true, depth: 4,
+        group: '', groupOverride: false, groupWeight: 100, scanDepth: 2,
+        caseSensitive: null, matchWholeWords: true, useGroupScoring: null,
+        automationId: '', role: 0, sticky: null, cooldown: null, delay: null, triggers: [],
+    };
+    for (const key of Object.keys(safe)) {
+        if (entry && Object.hasOwn(entry, key) && entry[key] != null) safe[key] = entry[key];
+    }
+    const position = Number(safe.position);
+    safe.position = Number.isFinite(position) ? Math.max(0, Math.min(6, Math.trunc(position))) : 0;
+    return structuredClone(safe);
+}
+
 // Serialize creation within the plugin. The host has no atomic create-only API.
 let queue = Promise.resolve();
 export function createWorldbook(host, title, entries = {}) {
@@ -16,11 +39,17 @@ export function createWorldbook(host, title, entries = {}) {
         while (names.some(old => host.equalsIgnoreCaseAndAccents(old, name))) {
             name = base + ' (' + suffix++ + ')';
         }
-        const copy = structuredClone(entries);
-        for (const entry of Object.values(copy)) {
-            for (const key of Object.keys(entry ?? {}))
-                if (key.startsWith('characterFilter')) delete entry[key];
-        }
+        const copy = Object.fromEntries(Object.entries(entries).map(([id, entry]) => {
+            const safe = normalizeSafeEntry(entry);
+            // AU builds complete entries with uid. Preserve sparse legacy payloads
+            // without adding fields, while still applying the same whitelist.
+            if (entry?.uid == null) {
+                for (const key of Object.keys(safe)) {
+                    if (!Object.hasOwn(entry, key)) delete safe[key];
+                }
+            }
+            return [id, safe];
+        }));
         const saved = await host.saveWorldInfo(name, { entries: copy }, true);
         const updated = await host.updateWorldInfoList();
         if (saved === false || !(host.world_names ?? updated)?.includes(name))
