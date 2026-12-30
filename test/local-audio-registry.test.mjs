@@ -6,6 +6,8 @@ import {
     LEGACY_IOS_RISKY_EXTENSIONS,
     isSupportedLocalAudioFile,
     createLocalAudioRegistry,
+    probeAudioFileDuration,
+    probeAudioDurations,
 } from '../local-audio-registry.mjs';
 
 function createMockUrlApi() {
@@ -212,4 +214,38 @@ test('revoke, revokeAll, pagehide (BFCache-safe), and idempotent dispose manage 
     assert.equal(win.listeners.get('pagehide')?.size, 0);
     assert.equal(registry.isMintedBlobUrl(d.blobUrl), false);
     assert.deepEqual(urlApi.revoked, [a.blobUrl, b.blobUrl, c.blobUrl, d.blobUrl]);
+});
+
+test('probeAudioFileDuration reads metadata duration, handles errors/timeouts, and always revokes temp URL', async () => {
+    const urlApi = createMockUrlApi();
+    class FakeAudio extends EventTarget {
+        constructor() { super(); this.duration = 95.4; this.preload = ''; }
+        pause() {}
+        set src(v) {
+            this._src = v;
+            if (v) queueMicrotask(() => this.dispatchEvent(new Event('loadedmetadata')));
+        }
+        get src() { return this._src; }
+    }
+    const dur = await probeAudioFileDuration({ name: 'a.mp3' }, { AudioCtor: FakeAudio, urlApi });
+    assert.equal(dur, 95.4);
+    assert.equal(urlApi.revoked.length, 1);
+
+    class ErrorAudio extends EventTarget {
+        set src(v) { if (v) queueMicrotask(() => this.dispatchEvent(new Event('error'))); }
+        pause() {}
+    }
+    assert.equal(await probeAudioFileDuration({ name: 'bad.ogg' }, { AudioCtor: ErrorAudio, urlApi }), null);
+    assert.equal(urlApi.revoked.length, 2);
+
+    class HangAudio extends EventTarget {
+        set src(_) {}
+        pause() {}
+    }
+    assert.equal(await probeAudioFileDuration({ name: 'slow.m4a' }, { AudioCtor: HangAudio, urlApi, timeoutMs: 10 }), null);
+    assert.equal(urlApi.revoked.length, 3);
+
+    const list = await probeAudioDurations([{ name: '1.mp3' }, { name: '2.mp3' }, { name: '3.mp3' }], { AudioCtor: FakeAudio, urlApi });
+    assert.deepEqual(list, [95.4, 95.4, 95.4]);
+    assert.equal(urlApi.revoked.length, 6);
 });

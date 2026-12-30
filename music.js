@@ -475,6 +475,7 @@ if(!container||document.getElementById('pocket-music'))return false;
  return {
   onVisibilityChange(show){if(disposed)return;visible=!!show;if(visible)panel.open=true;update()},
   onContextChange,
+  handleBgmCommand:action=>podcastBgm?.handleBgmCommand?.(action)??'idle',
   destroy(){
    if(disposed)return
    disposed=true;stopQr();end();clearMedia();podcastBgm?.destroy();++playing;++found;slot=null

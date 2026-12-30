@@ -2,7 +2,7 @@ const SCHEMA_VERSION = 1;
 const DEFAULT_NAMESPACE = 'hmt:media:v1';
 const EPISODE_MODES = ['direct', 'external'];
 const BGM_MODES = ['list', 'single', 'shuffle'];
-const BGM_KINDS = ['remote', 'local'];
+const BGM_KINDS = ['remote', 'local', 'idb'];
 export const PODCAST_RATES = Object.freeze([0.75, 1, 1.25, 1.5, 2]);
 export const MAX_PLAYLIST_NAME_LENGTH = 40;
 const DEFAULT_EPISODE_TITLE = '未命名单集';
@@ -221,7 +221,7 @@ export function createPodcastBgmStore(options = {}) {
                     continue;
                 }
                 const id = entry.id.trim();
-                if (entry.isSignedExpiring || entry.ephemeral || entry.kind === 'local') continue;
+                if (entry.isSignedExpiring || entry.ephemeral || entry.kind === 'local' || entry.kind === 'idb') continue;
                 if (seenBgmIds.has(id)) continue;
                 seenBgmIds.add(id);
                 const rawPlaylistId = isNonEmptyString(entry.playlistId) ? entry.playlistId.trim() : null;
@@ -266,7 +266,7 @@ export function createPodcastBgmStore(options = {}) {
         }
 
         const persistedBgm = bgm
-            .filter(item => !item.ephemeral && !item.isSignedExpiring && item.kind !== 'local')
+            .filter(item => !item.ephemeral && !item.isSignedExpiring && item.kind !== 'local' && item.kind !== 'idb')
             .map(cloneBgm);
 
         return {
@@ -525,12 +525,12 @@ export function createPodcastBgmStore(options = {}) {
             throw new TypeError(`Invalid BGM kind: ${kind}`);
         }
         const signed = Boolean(isSignedExpiring);
-        const isEphemeral = kind === 'local' || signed || Boolean(ephemeral);
+        const isEphemeral = kind === 'local' || kind === 'idb' || signed || Boolean(ephemeral);
         const cleanId = isNonEmptyString(id) ? id.trim() : generateId('bgm');
         const cleanTitle = normalizeTitle(title, DEFAULT_BGM_TITLE);
         const cleanPlaylistId = normalizePlaylistId(playlistId);
         const existingIndex = bgm.findIndex(item => item.id === cleanId);
-        const wasPersisted = existingIndex !== -1 && !bgm[existingIndex].ephemeral && bgm[existingIndex].kind !== 'local';
+        const wasPersisted = existingIndex !== -1 && !bgm[existingIndex].ephemeral && bgm[existingIndex].kind === 'remote';
 
         const record = {
             id: cleanId,
@@ -555,11 +555,19 @@ export function createPodcastBgmStore(options = {}) {
         return cloneBgm(record);
     }
 
+    function renameBgm(id, title) {
+        const track = bgm.find(item => item.id === id);
+        if (!track || !isNonEmptyString(title)) return false;
+        track.title = normalizeTitle(title, DEFAULT_BGM_TITLE);
+        if (!track.ephemeral && track.kind === 'remote') persist();
+        return true;
+    }
+
     function removeBgm(id) {
         const index = bgm.findIndex(item => item.id === id);
         if (index === -1) return false;
         const [removed] = bgm.splice(index, 1);
-        if (!removed.ephemeral && removed.kind !== 'local') {
+        if (!removed.ephemeral && removed.kind === 'remote') {
             persist();
         }
         return true;
@@ -669,6 +677,7 @@ export function createPodcastBgmStore(options = {}) {
         assignBgmPlaylist,
         listBgm,
         addBgm,
+        renameBgm,
         removeBgm,
         moveBgm,
         clearBgm,

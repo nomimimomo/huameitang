@@ -143,3 +143,71 @@ export function createLocalAudioRegistry({ urlApi = globalThis.URL, win = global
         dispose,
     };
 }
+
+// Off-screen metadata duration probe. Always revokes the temporary blob URL.
+export function probeAudioFileDuration(
+    file,
+    { AudioCtor = globalThis.Audio, urlApi = globalThis.URL, timeoutMs = 3000 } = {},
+) {
+    if (!file || typeof AudioCtor !== 'function' || typeof urlApi?.createObjectURL !== 'function') {
+        return Promise.resolve(null);
+    }
+    let tempUrl = '';
+    try {
+        tempUrl = urlApi.createObjectURL(file);
+    } catch {
+        return Promise.resolve(null);
+    }
+    if (!tempUrl) return Promise.resolve(null);
+
+    return new Promise(resolve => {
+        let settled = false;
+        let audio;
+        try {
+            audio = new AudioCtor();
+        } catch {
+            try { urlApi.revokeObjectURL?.(tempUrl); } catch {}
+            resolve(null);
+            return;
+        }
+        const timer = setTimeout(() => finish(null), timeoutMs);
+        function finish(duration) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            try {
+                audio.removeEventListener?.('loadedmetadata', onLoaded);
+                audio.removeEventListener?.('error', onError);
+                audio.pause?.();
+                audio.src = '';
+            } catch {}
+            try { urlApi.revokeObjectURL?.(tempUrl); } catch {}
+            resolve(Number.isFinite(duration) && duration > 0 ? duration : null);
+        }
+        function onLoaded() { finish(audio.duration); }
+        function onError() { finish(null); }
+        try {
+            audio.preload = 'metadata';
+            audio.addEventListener?.('loadedmetadata', onLoaded);
+            audio.addEventListener?.('error', onError);
+            audio.src = tempUrl;
+        } catch {
+            finish(null);
+        }
+    });
+}
+
+export async function probeAudioDurations(files, options = {}) {
+    const list = files ? Array.from(files) : [];
+    const results = new Array(list.length).fill(null);
+    const concurrency = Math.max(1, Math.min(2, Number(options.concurrency) || 2));
+    let nextIndex = 0;
+    async function worker() {
+        while (nextIndex < list.length) {
+            const idx = nextIndex++;
+            results[idx] = await probeAudioFileDuration(list[idx], options);
+        }
+    }
+    await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, worker));
+    return results;
+}

@@ -19,6 +19,8 @@ import {richMessage} from './message-parser.mjs'
 import {createSyncBus,bindDbLifecycle} from './sync-bus.mjs'
 import {validateFormatPack} from './custom-formats.mjs'
 import {buildDiagnosticReport} from './diagnostic-report.mjs'
+import {registerHuameitangCommands} from './slash-commands.mjs'
+import {createBackgroundNotifier} from './bg-notify.mjs'
 
 // No host context, preset, summary or model access in this local view.
 function mountSampleTalk(root,deps){
@@ -249,6 +251,45 @@ function install(demo){
   }
   coexist.prepend(yieldInput)
   settings.append(coexist)
+  const notifier=createBackgroundNotifier({
+   win:window,doc:document,nav:navigator,
+   isDesktopEnabled:()=>config.bgNotify===true,
+   isTitleEnabled:()=>config.bgTitle===true,
+   formatBody:n=>tr('hmt.notify.body',n),
+   titleText:'话梅糖'
+  })
+  cleanup.push(()=>notifier.dispose())
+  const notifyStatus=el('small')
+  notifyStatus.setAttribute('role','status')
+  const bgNotifyLabel=el('label',tr('hmt.settings.bgNotify')),bgNotifyBox=el('input')
+  bgNotifyBox.type='checkbox'
+  bgNotifyBox.checked=config.bgNotify===true
+  bgNotifyBox.onchange=async()=>{
+   if(bgNotifyBox.checked){
+    const perm=await notifier.requestDesktopPermission()
+    if(perm!=='granted'){
+     bgNotifyBox.checked=config.bgNotify=false
+     notifyStatus.textContent=tr('hmt.notify.denied')
+     ctx().saveSettingsDebounced?.()
+     return
+    }
+   }
+   config.bgNotify=bgNotifyBox.checked
+   notifyStatus.textContent=''
+   ctx().saveSettingsDebounced?.()
+  }
+  bgNotifyLabel.prepend(bgNotifyBox)
+  const bgTitleLabel=el('label',tr('hmt.settings.bgTitle')),bgTitleBox=el('input')
+  bgTitleBox.type='checkbox'
+  bgTitleBox.checked=config.bgTitle===true
+  bgTitleBox.onchange=()=>{
+   config.bgTitle=bgTitleBox.checked
+   notifier.setUnreadCount(sync?.getUnreadCount()??0)
+   ctx().saveSettingsDebounced?.()
+  }
+  bgTitleLabel.prepend(bgTitleBox)
+  settings.append(bgNotifyLabel,bgTitleLabel,notifyStatus)
+  deps.notifier=notifier
   config.wordCount??={multiplier:5,minWords:0}
   config.wordCount.enabled=config.wordCount.enabled===true
   const wc=createWordCountController(live,()=>config.wordCount)
@@ -382,7 +423,7 @@ function install(demo){
   async function openDiagnosticDialog(){
    const opener=document.activeElement
    const reportText=await buildDiagnosticReport({
-    ctx:host,win:window,doc:document,extensionVersion:'1.0',hmtMetrics:collectMetrics()
+    ctx:host,win:window,doc:document,extensionVersion:'1.1',hmtMetrics:collectMetrics()
    })
    if(diagDisposed)return
    activeDialog?.remove()
@@ -500,6 +541,21 @@ function install(demo){
   listen('GROUP_UPDATED',()=>reconcile())
   listen('CHARACTER_RENAMED_IN_PAST_CHAT',(...args)=>reconcile(...args.slice(-2)))
   sync.mount().then(()=>probe?.()).catch(()=>console.warn('话梅糖：无法检查本地或远端信箱'))
+  if(deps.notifier){
+   cleanup.push(sync.subscribe(event=>{
+    const count=sync.getUnreadCount()
+    if(!event.silent&&event.added?.length)deps.notifier.notifyIncoming({unreadCount:count})
+    else deps.notifier.setUnreadCount(count)
+   }))
+  }
+  const cmds=registerHuameitangCommands({
+   getCtx:ctx,
+   onOpen:page=>shell.open(page),
+   onClose:()=>shell.close(),
+   getUnreadCount:()=>sync.getUnreadCount(),
+   onBgmAction:action=>pages.music?.handleBgmCommand?.(action)??'idle',
+  })
+  cleanup.push(()=>cmds.dispose())
   if(syncBus){
    cleanup.push(sync.subscribe(event=>{
     if(['read','outgoing','proactive'].includes(event.type)&&event.chatId)

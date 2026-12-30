@@ -1,7 +1,8 @@
 import { validateAudioSourceUrl, probePlaybackSupport, buildSafeExternalLinkProps } from './podcast-url.mjs';
 import { createPodcastBgmStore, PODCAST_RATES } from './podcast-bgm-store.mjs';
 import { createPodcastSearch } from './podcast-search.mjs';
-import { createLocalAudioRegistry, LOCAL_AUDIO_ACCEPT, LEGACY_IOS_RISKY_EXTENSIONS } from './local-audio-registry.mjs';
+import { createLocalAudioRegistry, LOCAL_AUDIO_ACCEPT, LEGACY_IOS_RISKY_EXTENSIONS, isSupportedLocalAudioFile, probeAudioDurations } from './local-audio-registry.mjs';
+import { createBgmIdbStore, TOTAL_BGM_CAP } from './bgm-idb-store.mjs';
 import { translate } from './i18n.mjs';
 
 function make(tag, text) {
@@ -64,6 +65,7 @@ export function mountPodcastBgm({
     store = createPodcastBgmStore(),
     podcastSearch = createPodcastSearch(),
     localRegistry = createLocalAudioRegistry(),
+    bgmIdb = createBgmIdbStore(),
 }) {
     const tr = (key, ...args) => translate(getLocaleCtx?.(), key, ...args);
     const audio = audioHost.audio;
@@ -79,6 +81,20 @@ export function mountPodcastBgm({
     let pendingRequestId = 0;
     let localSeq = 0;
     const localExts = new Map();
+    const bgmMeta = new Map();
+    let idbPlaybackUrl = '';
+
+    function releaseIdbPlaybackUrl() {
+        if (!idbPlaybackUrl) return;
+        const old = idbPlaybackUrl;
+        idbPlaybackUrl = '';
+        try { URL.revokeObjectURL(old); } catch {}
+    }
+
+    const onIdbPageHide = event => {
+        if (!event?.persisted) releaseIdbPlaybackUrl();
+    };
+    window.addEventListener('pagehide', onIdbPageHide);
 
     // Initialize saved podcast rate preference into the audio session.
     const savedRate = store.getPodcastRate();
@@ -415,28 +431,88 @@ export function mountPodcastBgm({
     localInput.accept = LOCAL_AUDIO_ACCEPT;
     localInput.hidden = true;
     localInput.setAttribute('aria-label', tr('hmt.media.importLocal'));
-    localInput.addEventListener('change', () => {
-        const res = localRegistry.registerFiles(
-            localInput.files,
-            () => `loc_${Date.now().toString(36)}_${++localSeq}`,
-        );
-        for (const item of res.accepted) {
-            localExts.set(item.id, item.ext);
-            const title = item.name.replace(/\.[^.]+$/, '') || item.name;
-            store.addBgm({
-                id: item.id,
-                title,
-                url: item.blobUrl,
-                kind: 'local',
-                ephemeral: true,
-                playlistId: browsingPlaylistId,
-            });
+    const bgmStorageLabel = make('small', tr('hmt.media.storageUsage', '0.0', Math.round(TOTAL_BGM_CAP / 1048576)));
+    async function refreshStorageLabel() {
+        if (disposed) return;
+        const bytes = await bgmIdb.getTotalBytes();
+        if (disposed) return;
+        bgmStorageLabel.textContent = tr('hmt.media.storageUsage', (bytes / 1048576).toFixed(1), Math.round(TOTAL_BGM_CAP / 1048576));
+    }
+
+    localInput.addEventListener('change', async () => {
+        const files = localInput.files ? Array.from(localInput.files) : [];
+        localInput.value = '';
+        if (!files.length) return;
+        const validFiles = [];
+        const rejectedNames = [];
+        for (const f of files) {
+            if (isSupportedLocalAudioFile(f)) validFiles.push(f);
+            else rejectedNames.push(f?.name || 'unknown');
+        }
+        const durations = await probeAudioDurations(validFiles, { concurrency: 2 });
+        if (disposed) return;
+        let savedCount = 0;
+        let fallbackCount = 0;
+        for (let i = 0; i < validFiles.length; i++) {
+            const file = validFiles[i];
+            const id = `loc_${Date.now().toString(36)}_${++localSeq}`;
+            const title = file.name.replace(/\.[^.]+$/, '') || file.name;
+            const dot = file.name.lastIndexOf('.');
+            const ext = dot > 0 ? file.name.slice(dot).toLowerCase() : '';
+            const duration = durations[i];
+            let persisted = false;
+            try {
+                const buffer = await file.arrayBuffer();
+                if (disposed) return;
+                const saved = await bgmIdb.saveTrack({
+                    id,
+                    title,
+                    name: file.name,
+                    mimeType: file.type || 'audio/mpeg',
+                    buffer,
+                    duration,
+                    playlistId: browsingPlaylistId,
+                });
+                if (saved.ok) {
+                    persisted = true;
+                    savedCount++;
+                    localExts.set(id, ext);
+                    bgmMeta.set(id, { size: saved.meta.size, duration: saved.meta.duration, ext });
+                    store.addBgm({
+                        id,
+                        title: saved.meta.title,
+                        url: 'idb:' + id,
+                        kind: 'idb',
+                        ephemeral: true,
+                        playlistId: browsingPlaylistId,
+                    });
+                }
+            } catch { /* Fall back to session-only registry below. */ }
+            if (!persisted) {
+                const reg = localRegistry.registerFile(id, file);
+                if (reg.ok) {
+                    fallbackCount++;
+                    localExts.set(id, reg.ext);
+                    bgmMeta.set(id, { size: file.size || 0, duration, ext: reg.ext });
+                    store.addBgm({
+                        id,
+                        title,
+                        url: reg.blobUrl,
+                        kind: 'local',
+                        ephemeral: true,
+                        playlistId: browsingPlaylistId,
+                    });
+                } else {
+                    rejectedNames.push(file.name);
+                }
+            }
         }
         const notes = [];
-        if (res.accepted.length) notes.push(tr('hmt.media.localImported', res.accepted.length));
-        if (res.rejected.length) notes.push(tr('hmt.media.localRejected', res.rejected.map(r => r.name).join(', ')));
+        if (savedCount) notes.push(tr('hmt.media.idbSaved', savedCount));
+        if (fallbackCount) notes.push(tr('hmt.media.idbFallback', fallbackCount));
+        if (rejectedNames.length) notes.push(tr('hmt.media.localRejected', rejectedNames.join(', ')));
         bgmStatus.textContent = notes.join(' · ');
-        localInput.value = '';
+        void refreshStorageLabel();
         renderBgm();
     });
 
@@ -474,12 +550,27 @@ export function mountPodcastBgm({
     });
 
     bgmAddRow.append(addBgmBtn, btn(tr('hmt.media.importLocal'), () => localInput.click()));
-    bgmForm.append(bgmTitleInput, bgmUrlInput, localInput, bgmAddRow);
+    bgmForm.append(bgmTitleInput, bgmUrlInput, localInput, bgmAddRow, bgmStorageLabel);
     bgmRoot.append(bgmCard, playlistBar, playlistAddRow, bgmForm, bgmList, btn(tr('hmt.media.clearBgm'), () => {
         if (audioSession?.getState().owner === 'bgm') stopOwner('bgm');
+        releaseIdbPlaybackUrl();
         localRegistry.revokeAll();
         localExts.clear();
+        bgmMeta.clear();
         store.clearBgm();
+        renderBgm();
+    }), btn(tr('hmt.media.clearIdb'), async () => {
+        if (audioSession?.getState().owner === 'bgm') stopOwner('bgm');
+        releaseIdbPlaybackUrl();
+        for (const item of store.listBgm()) {
+            if (item.kind === 'idb') {
+                store.removeBgm(item.id);
+                bgmMeta.delete(item.id);
+                localExts.delete(item.id);
+            }
+        }
+        await bgmIdb.clearDatabase();
+        void refreshStorageLabel();
         renderBgm();
     }));
 
@@ -493,6 +584,7 @@ export function mountPodcastBgm({
         audio.pause();
         audio.removeAttribute('src');
         audio.load();
+        releaseIdbPlaybackUrl();
         audioSession?.releaseOwner(owner);
         if (owner === 'podcast') {
             activeEpisodeId = null;
@@ -589,12 +681,27 @@ export function mountPodcastBgm({
     async function playBgm(item, playlistScope = browsingPlaylistId) {
         if (disposed || !item) return;
         let playHref = '';
+        let createdIdbUrl = '';
         if (item.kind === 'local') {
             if (!localRegistry.isMintedBlobUrl(item.url)) {
                 bgmStatus.textContent = tr('hmt.media.errInvalidUrl');
                 return;
             }
             playHref = item.url;
+        } else if (item.kind === 'idb') {
+            if (!ensureCanSwitch()) return;
+            const rec = await bgmIdb.getTrackBuffer(item.id);
+            if (disposed || !rec?.buffer) {
+                bgmStatus.textContent = tr('hmt.media.errLoadFailed');
+                return;
+            }
+            try {
+                createdIdbUrl = URL.createObjectURL(new Blob([rec.buffer], { type: rec.mimeType || 'audio/mpeg' }));
+            } catch {
+                bgmStatus.textContent = tr('hmt.media.errLoadFailed');
+                return;
+            }
+            playHref = createdIdbUrl;
         } else {
             const check = validateAudioSourceUrl(item.url);
             if (!check.ok) {
@@ -608,7 +715,9 @@ export function mountPodcastBgm({
             }
             playHref = check.href;
         }
-        if (!ensureCanSwitch()) return;
+        if (item.kind !== 'idb' && !ensureCanSwitch()) return;
+        releaseIdbPlaybackUrl();
+        if (createdIdbUrl) idbPlaybackUrl = createdIdbUrl;
         hostAudio.unlock();
         const claim = audioSession?.claimOwner('bgm', {
             itemId: item.id,
@@ -626,6 +735,7 @@ export function mountPodcastBgm({
             },
             onYield: nextOwner => {
                 if (nextOwner !== 'bgm') {
+                    releaseIdbPlaybackUrl();
                     activeBgmId = null;
                     activeBgmExt = '';
                     bgmToggle.textContent = tr('hmt.watch.play');
@@ -634,14 +744,16 @@ export function mountPodcastBgm({
         });
         activeBgmId = item.id;
         playingPlaylistId = playlistScope;
-        activeBgmExt = item.kind === 'local' ? (localExts.get(item.id) ?? '') : '';
+        activeBgmExt = (item.kind === 'local' || item.kind === 'idb') ? (localExts.get(item.id) ?? '') : '';
         activeEpisodeId = null;
         cancelPendingResume();
         lastRequestId = claim?.requestId ?? 0;
         bgmTitle.textContent = item.title;
-        bgmStatus.textContent = item.kind === 'local'
-            ? tr('hmt.media.localBadge')
-            : (item.ephemeral ? tr('hmt.media.signedNotice') : '');
+        bgmStatus.textContent = item.kind === 'idb'
+            ? tr('hmt.media.idbBadge')
+            : item.kind === 'local'
+                ? tr('hmt.media.localBadge')
+                : (item.ephemeral ? tr('hmt.media.signedNotice') : '');
         onTrack?.({ title: item.title });
         audio.src = playHref;
         try {
@@ -750,10 +862,14 @@ export function mountPodcastBgm({
         items.forEach((item, idx) => {
             const card = make('div');
             card.className = 'hmt-media-card';
-            const badge = item.kind === 'local'
-                ? ' · ' + tr('hmt.media.localBadge')
-                : (item.ephemeral ? ' · ' + tr('hmt.media.tempBadge') : '');
-            card.append(make('strong', item.title + badge));
+            const meta = bgmMeta.get(item.id);
+            const badge = item.kind === 'idb'
+                ? ' · ' + tr('hmt.media.idbBadge')
+                : item.kind === 'local'
+                    ? ' · ' + tr('hmt.media.localBadge')
+                    : (item.ephemeral ? ' · ' + tr('hmt.media.tempBadge') : '');
+            const durText = meta?.duration ? ' · ' + formatTime(meta.duration) : '';
+            card.append(make('strong', item.title + durText + badge));
             if (playlists.length) {
                 const sel = make('select');
                 sel.setAttribute('aria-label', tr('hmt.media.playlistPlaceholder'));
@@ -762,6 +878,7 @@ export function mountPodcastBgm({
                 sel.value = item.playlistId ?? '';
                 sel.addEventListener('change', () => {
                     store.assignBgmPlaylist(item.id, sel.value || null);
+                    if (item.kind === 'idb') void bgmIdb.assignTrackPlaylist(item.id, sel.value || null);
                     renderBgm();
                 });
                 card.append(sel);
@@ -770,11 +887,25 @@ export function mountPodcastBgm({
             row.className = 'hmt-media-row';
             row.append(
                 btn(tr('hmt.watch.play'), () => void playBgm(item, browsingPlaylistId)),
+                btn(tr('hmt.media.rename'), () => {
+                    const next = window.prompt(tr('hmt.media.renamePrompt'), item.title);
+                    if (next == null || !next.trim()) return;
+                    if (store.renameBgm(item.id, next)) {
+                        if (item.kind === 'idb') void bgmIdb.renameTrack(item.id, next);
+                        if (activeBgmId === item.id) bgmTitle.textContent = next.trim().slice(0, 120);
+                        renderBgm();
+                    }
+                }),
                 btn('↑', () => { if (store.moveBgm(item.id, -1)) renderBgm(); }),
                 btn('↓', () => { if (store.moveBgm(item.id, 1)) renderBgm(); }),
                 btn(tr('hmt.media.remove'), () => {
                     if (activeBgmId === item.id) stopOwner('bgm');
                     if (item.kind === 'local') { localRegistry.revoke(item.id); localExts.delete(item.id); }
+                    if (item.kind === 'idb') {
+                        localExts.delete(item.id);
+                        bgmMeta.delete(item.id);
+                        void bgmIdb.deleteTrack(item.id).then(() => refreshStorageLabel());
+                    }
                     store.removeBgm(item.id);
                     if (activeBgmId && playingPlaylistId && !store.listBgm(playingPlaylistId).length) {
                         stopOwner('bgm');
@@ -782,8 +913,8 @@ export function mountPodcastBgm({
                     renderBgm();
                 }),
             );
-            const upBtn = row.children[1];
-            const downBtn = row.children[2];
+            const upBtn = row.children[2];
+            const downBtn = row.children[3];
             if (idx === 0) upBtn.disabled = true;
             if (idx === items.length - 1) downBtn.disabled = true;
             card.append(row);
@@ -894,6 +1025,26 @@ export function mountPodcastBgm({
     renderEpisodes();
     renderPlaylists();
     renderBgm();
+    void (async () => {
+        const persisted = await bgmIdb.listTracks();
+        if (disposed) return;
+        for (const meta of persisted) {
+            const dot = String(meta.name || '').lastIndexOf('.');
+            const ext = dot > 0 ? meta.name.slice(dot).toLowerCase() : '';
+            localExts.set(meta.id, ext);
+            bgmMeta.set(meta.id, { size: meta.size, duration: meta.duration, ext });
+            store.addBgm({
+                id: meta.id,
+                title: meta.title,
+                url: 'idb:' + meta.id,
+                kind: 'idb',
+                ephemeral: true,
+                playlistId: meta.playlistId,
+            });
+        }
+        void refreshStorageLabel();
+        renderBgm();
+    })();
 
     return {
         getStore: () => store,
@@ -903,10 +1054,53 @@ export function mountPodcastBgm({
             if (st?.owner === 'podcast') podcastToggle.click();
             else if (st?.owner === 'bgm') bgmToggle.click();
         },
+        handleBgmCommand(action = 'status') {
+            const st = audioSession?.getState();
+            if (action === 'status') {
+                if (!st || st.owner === 'none') return 'idle';
+                return `${st.owner}:${audio.paused || audio.ended ? 'paused' : 'playing'}`;
+            }
+            if (action === 'stop') {
+                if (st?.owner === 'podcast' || st?.owner === 'bgm') { stopOwner(st.owner); return 'stopped'; }
+                return 'idle';
+            }
+            if (action === 'next' || action === 'prev') {
+                const pick = store.pickNextBgm(activeBgmId, action === 'next' ? 1 : -1, Math.random, playingPlaylistId);
+                if (!pick) return 'idle';
+                void playBgm(pick, playingPlaylistId);
+                return pick.title;
+            }
+            if (action === 'pause') {
+                if ((st?.owner === 'podcast' || st?.owner === 'bgm') && !audio.paused) {
+                    audioSession.setPauseReason('USER_PAUSE');
+                    audio.pause();
+                    return 'paused';
+                }
+                return 'idle';
+            }
+            if (action === 'play') {
+                if (st?.owner === 'podcast' || st?.owner === 'bgm') {
+                    if (audio.paused) { audioSession.setPauseReason('NONE'); void audio.play().catch(() => {}); }
+                    return 'playing';
+                }
+                const first = store.listBgm(browsingPlaylistId)[0];
+                if (first) { void playBgm(first, browsingPlaylistId); return first.title; }
+                return 'idle';
+            }
+            if (action === 'toggle') {
+                if (st?.owner === 'podcast') { podcastToggle.click(); return 'toggled'; }
+                if (st?.owner === 'bgm') { bgmToggle.click(); return 'toggled'; }
+                const first = store.listBgm(browsingPlaylistId)[0];
+                if (first) { void playBgm(first, browsingPlaylistId); return first.title; }
+                return 'idle';
+            }
+            return 'idle';
+        },
         destroy() {
             if (disposed) return;
             disposed = true;
             setBookmarkHandler?.(null);
+            window.removeEventListener('pagehide', onIdbPageHide);
             unsubAudio();
             audio.removeEventListener('loadedmetadata', tryApplyPendingResume);
             audio.removeEventListener('durationchange', tryApplyPendingResume);
@@ -915,9 +1109,12 @@ export function mountPodcastBgm({
             audio.removeEventListener('ratechange', syncUi);
             audio.removeEventListener('ended', onEnded);
             audio.removeEventListener('error', onError);
+            releaseIdbPlaybackUrl();
             podcastSearch.dispose();
             localExts.clear();
+            bgmMeta.clear();
             localRegistry.dispose();
+            bgmIdb.close();
         },
     };
 }

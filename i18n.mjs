@@ -1,5 +1,15 @@
 // Inline [zh-cn, en] pairs keep imports synchronous and offline. Tests check both catalogs.
 const messages = {
+    'hmt.settings.bgNotify': ["后台来信桌面通知","Background desktop notifications"],
+    'hmt.settings.bgTitle': ["后台标签页标题显示未读","Show unread count in tab title"],
+    'hmt.notify.body': ["有 ${0} 条新消息","Unread messages: ${0}"],
+    'hmt.notify.denied': ["通知权限未授予或当前环境不支持","Notification permission denied or unsupported"],
+    'hmt.media.idbBadge': ["本机已存","Saved locally"],
+    'hmt.media.storageUsage': ["本地 BGM：${0} MB / ${1} MB","Local BGM: ${0} MB / ${1} MB"],
+    'hmt.media.clearIdb': ["清空本地 BGM 缓存","Clear local BGM cache"],
+    'hmt.media.idbSaved': ["已持久化保存 ${0} 首本机音频","Saved ${0} local tracks offline"],
+    'hmt.media.idbFallback': ["${0} 首超出配额或存储受限，仅本次会话有效","${0} tracks kept for this session only (quota/storage limit)"],
+    'hmt.media.renamePrompt': ["输入新曲目名称","Enter new track title"],
     'hmt.media.searchOrUrl': ["搜索播客或粘贴 HTTPS 链接","Search podcasts or paste HTTPS URL"],
     'hmt.media.search': ["搜索","Search"],
     'hmt.media.addLink': ["添加链接","Add link"],
