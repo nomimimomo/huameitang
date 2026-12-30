@@ -512,3 +512,57 @@ test('foreground calibration detects OS_INTERRUPT, bookmarks podcast VOD only, a
         assert.equal(f.media.handlers.get(slot), null);
     }
 });
+
+test('R2 claimOwner flushes outgoing podcast bookmark before switching to bgm, music, or another episode', () => {
+    const f = makeSessionFixture({
+        audioOpts: { duration: 600, currentTime: 123, readyState: 1, seekable: makeSeekable([[0, 600]]) },
+    });
+    f.session.claimOwner('podcast', { itemId: 'ep-1' });
+    f.audio.currentTime = 123;
+    f.session.claimOwner('bgm', { itemId: 'rain' });
+    assert.equal(f.bookmarks.length, 1);
+    assert.equal(f.bookmarks[0].itemId, 'ep-1');
+    assert.equal(f.bookmarks[0].position, 123);
+
+    f.session.claimOwner('podcast', { itemId: 'ep-2' });
+    f.audio.currentTime = 45;
+    f.session.claimOwner('music', { itemId: 'song-1' });
+    assert.equal(f.bookmarks.length, 2);
+    assert.equal(f.bookmarks[1].itemId, 'ep-2');
+    assert.equal(f.bookmarks[1].position, 45);
+
+    f.session.claimOwner('podcast', { itemId: 'ep-3' });
+    f.audio.currentTime = 88;
+    f.session.claimOwner('podcast', { itemId: 'ep-4' });
+    assert.equal(f.bookmarks.length, 3);
+    assert.equal(f.bookmarks[2].itemId, 'ep-3');
+    assert.equal(f.bookmarks[2].position, 88);
+});
+
+test('R3 delayed seekable range updates streamKind on canplay/progress and enables seekTo', () => {
+    const f = makeSessionFixture({
+        audioOpts: { duration: 300, currentTime: 0, readyState: 1, seekable: makeSeekable([]) },
+    });
+    f.session.claimOwner('podcast', { itemId: 'ep-slow' });
+    f.audio.dispatchEvent(new Event('loadedmetadata'));
+    assert.equal(f.session.getState().streamKind, 'NON_SEEKABLE');
+    assert.equal(f.session.seekTo(120), false);
+
+    // Seekable range arrives later on canplay
+    f.audio.seekable = makeSeekable([[0, 300]]);
+    f.audio.dispatchEvent(new Event('canplay'));
+    assert.equal(f.session.getState().streamKind, 'SEEKABLE_VOD');
+    assert.equal(f.session.getState().canBookmark, true);
+    assert.equal(f.session.seekTo(120), true);
+    assert.equal(f.audio.currentTime, 120);
+
+    // Same transition via progress event
+    f.audio.seekable = makeSeekable([]);
+    f.session.refreshCapabilities();
+    assert.equal(f.session.getState().streamKind, 'NON_SEEKABLE');
+    f.audio.seekable = makeSeekable([[0, 300]]);
+    f.audio.dispatchEvent(new Event('progress'));
+    assert.equal(f.session.getState().streamKind, 'SEEKABLE_VOD');
+    assert.equal(f.session.seekTo(200), true);
+    assert.equal(f.audio.currentTime, 200);
+});

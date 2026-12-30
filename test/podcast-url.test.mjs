@@ -226,3 +226,37 @@ test('buildSafeExternalLinkProps returns safe attrs or null', () => {
     assert.equal(buildSafeExternalLinkProps('https://user:pass@example.com/ep1.mp3'), null);
     assert.equal(buildSafeExternalLinkProps('not-a-url'), null);
 });
+
+test('R1 rejects RSS feeds, webpages, and platform pages while allowing extensionless direct streams', () => {
+    const externalCases = [
+        ['https://podcast.example.com/feed.rss', 'RSS_FEED'],
+        ['https://podcast.example.com/feed.xml', 'RSS_FEED'],
+        ['https://podcast.example.com/atom.xml', 'RSS_FEED'],
+        ['https://podcast.example.com/rss', 'RSS_FEED'],
+        ['https://podcast.example.com/feed/', 'RSS_FEED'],
+        ['https://podcast.example.com/show.html', 'WEBPAGE_LINK'],
+        ['https://podcast.example.com/page.htm', 'WEBPAGE_LINK'],
+        ['https://podcasts.apple.com/us/podcast/demo/id12345', 'PLATFORM_PAGE'],
+        ['https://www.xiaoyuzhoufm.com/episode/abc123', 'PLATFORM_PAGE'],
+        ['https://www.ximalaya.com/sound/987654', 'PLATFORM_PAGE'],
+    ];
+
+    for (const [raw, reason] of externalCases) {
+        const info = validateAudioSourceUrl(raw);
+        assert.equal(info.ok, true, raw);
+        assert.deepEqual(probePlaybackSupport(info, { canPlayType: () => 'probably' }), {
+            playable: false,
+            fallback: 'external',
+            reason,
+        }, raw);
+    }
+
+    const extensionless = validateAudioSourceUrl('https://cdn.example.com/audio/12345');
+    assert.equal(extensionless.ok, true);
+    assert.equal(extensionless.sourceKind, 'direct');
+    assert.deepEqual(probePlaybackSupport(extensionless, null), {
+        playable: true,
+        fallback: null,
+        reason: null,
+    });
+});

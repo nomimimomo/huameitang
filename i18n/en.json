@@ -32,6 +32,7 @@
   "hmt.media.errCredentials": "URLs with embedded credentials are not allowed",
   "hmt.media.errPrivateHost": "Local or private host blocked",
   "hmt.media.errHlsUnsupported": "Native HLS is not supported here. Use the external link.",
+  "hmt.media.errExternalOnly": "Webpage or RSS feed link. Open externally.",
   "hmt.media.errLoadFailed": "Unsupported format or link expired",
   "hmt.formats.title": "Custom message formats",
   "hmt.formats.placeholder": "Paste declarative format pack JSON",

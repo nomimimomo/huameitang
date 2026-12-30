@@ -38,6 +38,9 @@ const URL_ERROR_KEYS = {
     CREDENTIALS_FORBIDDEN: 'hmt.media.errCredentials',
     PRIVATE_HOST_BLOCKED: 'hmt.media.errPrivateHost',
     HLS_UNSUPPORTED: 'hmt.media.errHlsUnsupported',
+    RSS_FEED: 'hmt.media.errExternalOnly',
+    WEBPAGE_LINK: 'hmt.media.errExternalOnly',
+    PLATFORM_PAGE: 'hmt.media.errExternalOnly',
 };
 
 export function mountPodcastBgm({
@@ -60,6 +63,13 @@ export function mountPodcastBgm({
     let lastRequestId = 0;
     let pendingResumePos = null;
     let pendingSeekTargetId = null;
+    let pendingRequestId = 0;
+
+    function cancelPendingResume() {
+        pendingResumePos = null;
+        pendingSeekTargetId = null;
+        pendingRequestId = 0;
+    }
 
     const podcastStatus = make('p');
     podcastStatus.setAttribute('role', 'status');
@@ -80,6 +90,7 @@ export function mountPodcastBgm({
         isDraggingSeek = false;
         const st = audioSession?.getState();
         if (st?.owner === 'podcast' && st.streamKind === 'SEEKABLE_VOD' && Number.isFinite(audio.duration) && audio.duration > 0) {
+            cancelPendingResume();
             audioSession.seekTo((Number(podcastSeek.value) / 100) * audio.duration);
         }
     });
@@ -104,8 +115,8 @@ export function mountPodcastBgm({
         }
     });
 
-    const podcastBack = btn('-15s', () => audioSession?.seekBy(-15));
-    const podcastFwd = btn('+30s', () => audioSession?.seekBy(30));
+    const podcastBack = btn('-15s', () => { cancelPendingResume(); audioSession?.seekBy(-15); });
+    const podcastFwd = btn('+30s', () => { cancelPendingResume(); audioSession?.seekBy(30); });
     const podcastStop = btn(tr('hmt.media.stop'), () => stopOwner('podcast'));
     podcastBack.disabled = true;
     podcastFwd.disabled = true;
@@ -265,8 +276,7 @@ export function mountPodcastBgm({
         audioSession?.releaseOwner(owner);
         if (owner === 'podcast') {
             activeEpisodeId = null;
-            pendingResumePos = null;
-            pendingSeekTargetId = null;
+            cancelPendingResume();
             podcastTitle.textContent = tr('hmt.media.podcastIdle');
             podcastTime.textContent = '--:-- / --:--';
             podcastSeek.value = '0';
@@ -302,37 +312,39 @@ export function mountPodcastBgm({
             return;
         }
         if (!ensureCanSwitch()) return;
-        if (fromStart) store.clearBookmark(ep.id);
-        else if (activeEpisodeId && activeEpisodeId !== ep.id && audioSession?.getState().owner === 'podcast') {
+        // Flush outgoing episode progress before clearing target or switching ownership.
+        if (activeEpisodeId && activeEpisodeId !== ep.id && audioSession?.getState().owner === 'podcast') {
             const st = audioSession.getState();
             if (st.canBookmark) {
                 store.saveBookmark(activeEpisodeId, audio.currentTime, st.duration, { canBookmark: true });
             }
         }
+        if (fromStart) store.clearBookmark(ep.id);
         hostAudio.unlock();
-        activeEpisodeId = ep.id;
-        activeBgmId = null;
-        pendingSeekTargetId = ep.id;
-        pendingResumePos = fromStart ? null : store.getBookmark(ep.id) ? store.getResumePosition(ep.id) : null;
+        const resumePos = fromStart ? null : (store.getBookmark(ep.id) ? store.getResumePosition(ep.id) : null);
         const claim = audioSession?.claimOwner('podcast', {
             itemId: ep.id,
             title: ep.title,
             metadata: { title: ep.title, artist: tr('hmt.media.tabPodcast') },
             actions: {
-                seekbackward: () => audioSession?.seekBy(-15),
-                seekforward: () => audioSession?.seekBy(30),
-                seekto: d => audioSession?.seekTo(d?.seekTime),
+                seekbackward: () => { cancelPendingResume(); audioSession?.seekBy(-15); },
+                seekforward: () => { cancelPendingResume(); audioSession?.seekBy(30); },
+                seekto: d => { cancelPendingResume(); audioSession?.seekTo(d?.seekTime); },
             },
             onYield: nextOwner => {
                 if (nextOwner !== 'podcast') {
                     activeEpisodeId = null;
-                    pendingResumePos = null;
-                    pendingSeekTargetId = null;
+                    cancelPendingResume();
                     podcastToggle.textContent = tr('hmt.watch.play');
                 }
             },
         });
+        activeEpisodeId = ep.id;
+        activeBgmId = null;
         lastRequestId = claim?.requestId ?? 0;
+        pendingSeekTargetId = ep.id;
+        pendingResumePos = resumePos;
+        pendingRequestId = lastRequestId;
         podcastTitle.textContent = ep.title;
         podcastStatus.textContent = ep.ephemeral ? tr('hmt.media.signedNotice') : '';
         onTrack?.({ title: ep.title });
@@ -362,10 +374,6 @@ export function mountPodcastBgm({
         }
         if (!ensureCanSwitch()) return;
         hostAudio.unlock();
-        activeBgmId = item.id;
-        activeEpisodeId = null;
-        pendingResumePos = null;
-        pendingSeekTargetId = null;
         const claim = audioSession?.claimOwner('bgm', {
             itemId: item.id,
             title: item.title,
@@ -387,6 +395,9 @@ export function mountPodcastBgm({
                 }
             },
         });
+        activeBgmId = item.id;
+        activeEpisodeId = null;
+        cancelPendingResume();
         lastRequestId = claim?.requestId ?? 0;
         bgmTitle.textContent = item.title;
         bgmStatus.textContent = item.ephemeral ? tr('hmt.media.signedNotice') : '';
@@ -519,15 +530,23 @@ export function mountPodcastBgm({
         }
     }
 
-    function onLoadedMeta() {
+    function tryApplyPendingResume() {
         if (disposed) return;
-        const st = audioSession?.getState();
-        if (st?.owner === 'podcast' && pendingSeekTargetId === st.itemId && pendingResumePos != null) {
-            const target = pendingResumePos;
-            pendingResumePos = null;
-            pendingSeekTargetId = null;
-            if (st.streamKind === 'SEEKABLE_VOD') {
-                audioSession.seekTo(Math.min(target, audio.duration));
+        if (pendingResumePos != null && pendingSeekTargetId) {
+            let st = audioSession?.getState();
+            if (
+                st?.owner === 'podcast' &&
+                st.itemId === pendingSeekTargetId &&
+                st.requestId === pendingRequestId
+            ) {
+                if (st.streamKind !== 'SEEKABLE_VOD') {
+                    audioSession?.refreshCapabilities?.();
+                    st = audioSession?.getState();
+                }
+                if (st?.streamKind === 'SEEKABLE_VOD' && Number.isFinite(audio.duration) && audio.duration > 0) {
+                    const ok = audioSession.seekTo(Math.min(pendingResumePos, audio.duration));
+                    if (ok) cancelPendingResume();
+                }
             }
         }
         syncUi();
@@ -547,6 +566,7 @@ export function mountPodcastBgm({
         if (disposed) return;
         const st = audioSession?.getState();
         if (st?.owner === 'podcast') {
+            cancelPendingResume();
             podcastStatus.textContent = tr('hmt.media.errLoadFailed');
             syncUi();
         } else if (st?.owner === 'bgm') {
@@ -556,7 +576,10 @@ export function mountPodcastBgm({
     }
 
     const unsubAudio = audioHost.subscribe(syncUi);
-    audio.addEventListener('loadedmetadata', onLoadedMeta);
+    audio.addEventListener('loadedmetadata', tryApplyPendingResume);
+    audio.addEventListener('durationchange', tryApplyPendingResume);
+    audio.addEventListener('canplay', tryApplyPendingResume);
+    audio.addEventListener('progress', tryApplyPendingResume);
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
 
@@ -576,7 +599,10 @@ export function mountPodcastBgm({
             disposed = true;
             setBookmarkHandler?.(null);
             unsubAudio();
-            audio.removeEventListener('loadedmetadata', onLoadedMeta);
+            audio.removeEventListener('loadedmetadata', tryApplyPendingResume);
+            audio.removeEventListener('durationchange', tryApplyPendingResume);
+            audio.removeEventListener('canplay', tryApplyPendingResume);
+            audio.removeEventListener('progress', tryApplyPendingResume);
             audio.removeEventListener('ended', onEnded);
             audio.removeEventListener('error', onError);
         },

@@ -33,6 +33,7 @@ const messages = {
     'hmt.media.errCredentials': ["禁止包含账号或密码的链接","URLs with embedded credentials are not allowed"],
     'hmt.media.errPrivateHost': ["禁止本地或私网地址","Local or private host blocked"],
     'hmt.media.errHlsUnsupported': ["当前浏览器不支持原生 HLS，请用外部链接打开","Native HLS is not supported here. Use the external link."],
+    'hmt.media.errExternalOnly': ["这是网页或订阅源链接，请通过外部链接打开","Webpage or RSS feed link. Open externally."],
     'hmt.media.errLoadFailed': ["不支持的格式或链接已失效","Unsupported format or link expired"],
     'hmt.formats.title': ["自定义消息格式","Custom message formats"],
     'hmt.formats.placeholder': ["粘贴声明式格式包 JSON","Paste declarative format pack JSON"],

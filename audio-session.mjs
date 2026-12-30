@@ -211,6 +211,15 @@ export function createAudioSession({
         if (disposed) {
             return { requestId: state.requestId, isCurrent: () => false };
         }
+        // Flush outgoing podcast progress before clearing or replacing ownership.
+        if (
+            state.owner === 'podcast' &&
+            state.itemId &&
+            state.canBookmark &&
+            !(owner === 'podcast' && itemId === state.itemId)
+        ) {
+            emitBookmark(false);
+        }
         const prevYield = currentYield;
         currentYield = null;
         if (typeof prevYield === 'function') {
@@ -315,6 +324,26 @@ export function createAudioSession({
         refreshCapabilities();
     }
 
+    function onCapabilitySignal() {
+        if (disposed || state.owner === 'none') return;
+        const caps = probeStreamCapabilities(audio);
+        if (
+            caps.kind !== state.streamKind ||
+            caps.canBookmark !== state.canBookmark ||
+            caps.duration !== state.duration
+        ) {
+            applyCapabilities(caps);
+            syncCurrentMediaSession();
+            emitState();
+        }
+    }
+
+    function onProgress() {
+        if (!disposed && state.owner !== 'none' && state.streamKind !== 'SEEKABLE_VOD') {
+            onCapabilitySignal();
+        }
+    }
+
     function onPlay() {
         if (disposed) return;
         if (state.pauseReason !== 'NONE' && state.pauseReason !== 'TTS_DUCK_PAUSE') {
@@ -367,6 +396,9 @@ export function createAudioSession({
 
     const audioListeners = [
         ['loadedmetadata', onLoadedMetadata],
+        ['durationchange', onCapabilitySignal],
+        ['canplay', onCapabilitySignal],
+        ['progress', onProgress],
         ['play', onPlay],
         ['playing', onPlay],
         ['timeupdate', onTimeUpdate],

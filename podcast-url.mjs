@@ -4,6 +4,25 @@ const OSS_SIGNED_KEYS = ['ossaccesskeyid', 'x-oss-signature', 'x-oss-expires'];
 const COS_SIGNED_KEYS = ['q-signature', 'q-key-time'];
 const GENERIC_SIGNED_KEYS = ['expires', 'exp', 'token', 'jwt', 'sign', 'signature'];
 const HLS_MEDIA_TYPE = 'application/vnd.apple.mpegurl';
+const DIRECT_AUDIO_EXT_RE = /\.(?:mp3|m4a|m4b|aac|ogg|oga|opus|wav|flac|webm)$/i;
+const RSS_PATH_RE = /\.(?:rss|xml|atom)$/i;
+const RSS_SEG_RE = /(?:^|\/)(?:rss|feed|atom)\/?$/i;
+const WEBPAGE_EXT_RE = /\.(?:html?|xhtml|php|aspx?|jsp|shtml)$/i;
+const PLATFORM_HOSTS = ['podcasts.apple.com', 'xiaoyuzhoufm.com', 'ximalaya.com', 'open.spotify.com'];
+
+function isPlatformHost(hostname) {
+    return PLATFORM_HOSTS.some(host => hostname === host || hostname.endsWith('.' + host));
+}
+
+function classifySourceKind(url, hostname) {
+    const pathname = url.pathname || '';
+    if (DIRECT_AUDIO_EXT_RE.test(pathname)) return 'direct';
+    if (/\.m3u8$/i.test(pathname)) return 'hls';
+    if (isPlatformHost(hostname)) return 'platform';
+    if (RSS_PATH_RE.test(pathname) || RSS_SEG_RE.test(pathname)) return 'rss';
+    if (WEBPAGE_EXT_RE.test(pathname)) return 'webpage';
+    return 'direct';
+}
 
 function parseUrlSafely(input) {
     if (input instanceof URL) return input;
@@ -114,6 +133,7 @@ export function validateAudioSourceUrl(raw) {
     }
 
     const isHls = /\.m3u8$/i.test(url.pathname);
+    const sourceKind = classifySourceKind(url, hostname);
     const { isSignedExpiring, signedReason } = detectSignedExpiringUrl(url);
 
     return {
@@ -123,12 +143,22 @@ export function validateAudioSourceUrl(raw) {
         isSignedExpiring,
         signedReason,
         isHls,
+        sourceKind,
     };
 }
 
 export function probePlaybackSupport(urlInfo, audio) {
     if (!urlInfo?.ok) {
         return { playable: false, fallback: null, reason: urlInfo?.reason ?? 'INVALID_URL' };
+    }
+    if (urlInfo.sourceKind === 'rss') {
+        return { playable: false, fallback: 'external', reason: 'RSS_FEED' };
+    }
+    if (urlInfo.sourceKind === 'webpage') {
+        return { playable: false, fallback: 'external', reason: 'WEBPAGE_LINK' };
+    }
+    if (urlInfo.sourceKind === 'platform') {
+        return { playable: false, fallback: 'external', reason: 'PLATFORM_PAGE' };
     }
     if (urlInfo.isHls) {
         const support = typeof audio?.canPlayType === 'function'
