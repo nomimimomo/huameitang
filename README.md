@@ -2,7 +2,7 @@
 
 话梅糖是 SillyTavern 里的小手机。平时它收在屏幕角落，显示角色头像和时间。正文里出现发给你的消息时，表盘会显示来信，点一下就能进入对应会话。想继续看剧情，收起手机就好。
 
-当前版本为 **0.6**，已完成多标签协调、声明式自定义格式与脱敏诊断模块合龙；待在具备 Node 的环境补跑全量单测与空白 SillyTavern 1.13.4 回归。
+当前版本为 **0.7**，已完成播客/BGM 单路互停 MVP 及 SillyTavern 1.20.2、酒馆助手 v4.13.2、移动端兼容加固合龙；待在具备 Node 的环境一次性补跑 `0.5 + 0.6 + 0.7` 全量单测与空白 SillyTavern 1.13.4 回归。
 
 每次更新版本号增加 0.1，只保留一位小数，不加后缀。例如 0.2 → 0.3 → 0.4，0.9 之后为 1.0。
 
@@ -36,6 +36,12 @@
 - **一起听**会使用简短角色设定、歌名、歌手和近期偏好。模型不接收音频。
 - **AU 创作**会发送角色与用户人设、勾选的世界书内容和你的创作要求。
 
+## 0.7 更新说明
+
+- **播客与 BGM 单路互停 MVP**：「一起听」页新增 `网易云 / 播客 / BGM` 切换，复用唯一 `<audio>` 宿主互斥播放（不做双路混音，规避 iOS `.volume` 只读与 Web Audio CORS 静音）。仅支持无凭据公网 HTTPS 直链（拦截私网与 `::ffff:`），临时签名链接仅驻内存不写永久书签；桌面不支持原生 HLS 的 `.m3u8` 提供 `noopener noreferrer` + `no-referrer` 安全外链。
+- **能力探测、断点续听与 MediaSession 互斥**：基于 `loadedmetadata` 区分可拖动 VOD、不可定位流与直播流；仅 VOD 支持 `-15s/+30s`、进度条与事件驱动续听书签（播超 5 秒保存、距结尾不足 15 秒或播完清除、续听回退 3 秒）。播客模式清空 `prev/next` 仅留 `seek*`，音乐模式清空 `seek*` 仅留 `prev/next`。播客朗读闪避全平台统一「暂停 → 续播」，并与多标签 `AUDIO_CLAIM` 防抢播。
+- **ST 1.20.2 与社区生态加固**：补齐酒馆助手 v4.13.2 `.TH-streaming` / `.mes_streaming` / `.mes_text.hidden!` / `[data-iframe-wrapper]` 同级退让；移动端列表补 `touch-action: pan-y;` 与 `100vh/100dvh` 双写，展开面板升至 `z-index: 5000`（收起表盘保持 `2500`）；扩充 `<thought>` / `<Status_block>` / `<UpdateVariable>` / `<ztl>` / `<小剧场>` 等硬排除标签；世界书 39 字段补 `constant`/`vectorized` 互斥；请求错误兼容 `Error` 与原始 JSON 双形态。
+
 ## 0.6 更新说明
 
 - **多标签协调与音频互斥**：新增 `hmt_sync_v1` 双模同步总线（`BroadcastChannel` 优先、`storage` 降级），异页播放时自动静默暂停旧页音乐；已读、置顶与备份完成仅广播轻量元数据并在页面恢复可见后防抖重读。`pagehide` 不再发起 IndexedDB `readwrite` 事务（刷盘迁移至 `visibilitychange: hidden`），并补齐 `onversionchange` / `onblocked` 关闭协商与安全租约降级。
@@ -60,3 +66,47 @@
 - 原生群聊按群与聊天隔离，私信须用原始头像文件名标明发件人。主动来信只选活跃成员，一起听可手选锁定成员。
 
 回归测试使用虚构聊天、模拟模型和测试音轨。第三方角色卡的特殊消息格式、真实音乐服务和手机输入法仍需实际使用验证。反馈问题时，请附上插件版本、酒馆版本、屏幕尺寸和复现步骤。涉及聊天内容时请先脱敏，不要提供密钥。
+
+## 附录：零正则自定义消息格式示例
+
+以下声明式规则包可直接粘贴到「设置 → 自定义消息格式」（仅使用线性扫描，不含任何正则或脚本，可直接按需修改标签名与分隔符）：
+
+```json
+{
+  "schemaVersion": 1,
+  "rules": [
+    {
+      "mode": "xml_tag",
+      "tagName": "wxmsg",
+      "fields": {
+        "sender": { "source": "attr", "name": "from" },
+        "recipient": { "source": "attr", "name": "to" },
+        "timestamp": { "source": "attr", "name": "time" },
+        "body": { "source": "innerText" }
+      }
+    },
+    {
+      "mode": "line_prefix",
+      "linePrefix": "【私信】",
+      "fieldSeparator": "：",
+      "fields": {
+        "sender": { "source": "column", "index": 0 },
+        "body": { "source": "column", "index": 1 },
+        "recipient": { "source": "literal", "value": "我" }
+      }
+    },
+    {
+      "mode": "delimited_block",
+      "openDelimiter": "===新消息===",
+      "closeDelimiter": "===END===",
+      "kvSeparator": "：",
+      "fields": {
+        "sender": { "source": "kvKey", "key": "发信人" },
+        "recipient": { "source": "kvKey", "key": "收信人" },
+        "timestamp": { "source": "kvKey", "key": "时间" },
+        "body": { "source": "kvKey", "key": "内容" }
+      }
+    }
+  ]
+}
+```

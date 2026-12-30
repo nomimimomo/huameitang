@@ -127,7 +127,7 @@ function locate(root, raw, rows) {
     return {plans,leaves};
 }
 
-const foreign = '.TH-render, iframe[id^="TH-message--"], .TH-collapse-code-block-button, [data-phone-img], [data-phone-vn], [data-phone-thread], .tmt-main-sms, .tmt-main-sms-bubble, .tmt-main-transfer, [data-phone-owner]';
+const foreign = '.TH-render, iframe[id^="TH-message--"], iframe, [data-iframe-wrapper], .TH-collapse-code-block-button, [data-phone-img], [data-phone-vn], [data-phone-thread], .tmt-main-sms, .tmt-main-sms-bubble, .tmt-main-transfer, [data-phone-owner]';
 
 function paint(root, raw, rows, render, undo) {
     const doc = root.ownerDocument;
@@ -370,7 +370,11 @@ export function createMessageSync(ctx, options = {}) {
             }
             const root = doc?.querySelector('#chat > .mes[mesid="'+mesId+'"] .mes_text');
             if (!root || root.matches(foreign)) continue;
-            if (options.autoYield?.() !== false && root.querySelector(foreign)) continue;
+            if (options.autoYield?.() !== false && (
+                root.querySelector(foreign) ||
+                root.classList?.contains('hidden!') ||
+                root.parentElement?.querySelector?.(':scope > .TH-streaming, :scope > .mes_streaming')
+            )) continue;
             if(painted.get(root)===rows && root.querySelector('.hmt-bubble')) continue;
             const mark=undo.length;
             paint(root,raw,rows,options.renderBubble ?? bubble,undo);

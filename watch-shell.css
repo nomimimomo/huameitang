@@ -89,7 +89,7 @@
     align-items: stretch;
     gap: 16px;
 }
-.hmt-watch .hmt-feed { overscroll-behavior: contain; overflow: auto; overflow-wrap: anywhere; }
+.hmt-watch .hmt-feed { overscroll-behavior: contain; overflow: auto; overflow-wrap: anywhere; touch-action: pan-y; }
 .hmt-watch .hmt-feed > * { flex-shrink: 0; }
 .hmt-watch .hmt-feed > button, .hmt-watch textarea {
     box-shadow: inset 0 0 0 1px var(--edge);
@@ -163,7 +163,8 @@
     .hmt-watch > section { height:min(760px, var(--watch-height) - 80px - var(--watch-offset) + var(--watch-bottom)); }
 }
 /* ST transforms html and can leave its fixed-position containing block at zero height. */
-.hmt-watch { position:fixed; top:0; left:0; width:100dvw; height:100dvh; z-index:2500; pointer-events:none; }
+.hmt-watch { position: fixed; top: 0; left: 0; width: 100vw; width: 100dvw; height: 100vh; height: 100dvh; z-index: 2500; pointer-events: none; }
+.hmt-watch:has(> section:not([hidden])), .hmt-watch > section { z-index: 5000; }
 .hmt-watch > :is(.hmt-face, section) { position:absolute; pointer-events:auto; }
 .hmt-watch * { text-shadow:none; }
 
@@ -287,3 +288,13 @@ dialog.hmt-dialog button {
     cursor:pointer;
     font:inherit;
 }
+.hmt-watch .hmt-feed .hmt-subtabs { flex-direction: row; gap: 8px; }
+.hmt-watch .hmt-feed .hmt-subtabs button { flex: 1; min-height: 44px; }
+.hmt-watch .hmt-feed .hmt-subtabs button[aria-pressed="true"] { font-weight: bold; background: rgba(128,128,128,0.12); background: color-mix(in srgb, currentColor 12%, transparent); }
+.hmt-watch .hmt-feed .hmt-nowbar { flex-direction: row; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--edge); border-radius: 8px; }
+.hmt-watch .hmt-feed .hmt-nowbar button:first-child { flex: 1; min-width: 0; text-align: start; min-height: 36px; }
+.hmt-watch .hmt-feed .hmt-nowbar button:last-child { width: auto; min-height: 36px; }
+.hmt-watch .hmt-feed .hmt-media-card { gap: 8px; }
+.hmt-watch .hmt-feed .hmt-media-row { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hmt-watch .hmt-feed .hmt-media-row button { flex: 1; min-width: 44px; min-height: 44px; }
+.hmt-watch .hmt-feed .hmt-media-link { color: var(--watch-QuoteColor, inherit); overflow-wrap: anywhere; text-decoration: underline; }

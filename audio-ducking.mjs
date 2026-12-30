@@ -3,6 +3,8 @@
 export function createAudioDucking({
     musicAudio, doc = document, getBaseVolume, isEnabled,
     duckRatio = 0.22, pauseFallback = false,
+    preferPause = () => false, canResume = () => true,
+    onDuckPause, onDuckRestore,
 }) {
     const win = doc.defaultView ?? globalThis;
     const stops = ['ended', 'pause', 'emptied', 'abort', 'error'];
@@ -19,9 +21,10 @@ export function createAudioDucking({
     }
 
     function pauseMusic() {
-        if (pauseFallback && !musicAudio.paused && !musicAudio.ended) {
+        if ((pauseFallback || preferPause()) && !musicAudio.paused && !musicAudio.ended) {
             musicAudio.pause();
             pausedHere = true;
+            onDuckPause?.();
         }
     }
 
@@ -71,9 +74,15 @@ export function createAudioDucking({
         cancelRelease();
         win.clearInterval(watchdog);
         if (!readOnly) setVolume(getBaseVolume());
-        if (pausedHere && musicAudio.paused && !musicAudio.ended) {
+        const shouldResume = pausedHere && canResume() && musicAudio.paused && !musicAudio.ended;
+        pausedHere = false;
+        if (shouldResume) {
+            onDuckRestore?.();
             try { musicAudio.play()?.catch(() => {}); } catch { /* Autoplay denied. */ }
         }
+    }
+
+    function cancelResume() {
         pausedHere = false;
     }
 
@@ -99,7 +108,7 @@ export function createAudioDucking({
                 }
             }, 1500);
         }
-        if (readOnly) pauseMusic();
+        if (readOnly || preferPause()) pauseMusic();
         else ramp(false);
     }
 
@@ -122,6 +131,7 @@ export function createAudioDucking({
     return {
         get active() { return active; },
         restoreNow,
+        cancelResume,
         dispose() {
             if (disposed) return;
             disposed = true;

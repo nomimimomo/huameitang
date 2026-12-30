@@ -2,6 +2,14 @@ export function isAbort(err, signal) {
     return err?.name === 'AbortError' || err?.cause?.name === 'AbortError' || !!signal?.aborted;
 }
 
+export function formatRequestError(err, fallback = '请求失败') {
+    if (typeof err === 'string' && err.trim()) return err.trim();
+    if (err instanceof Error && err.message?.trim()) return err.message.trim();
+    const nested = err?.error?.message ?? err?.message;
+    if (typeof nested === 'string' && nested.trim()) return nested.trim();
+    return fallback;
+}
+
 // Pass service.sendRequest.bind(service) because ST uses static methods via this.
 // onUpdate(text, images) receives snapshots, including the non-streaming fallback.
 export async function runStreamRequest({ sendRequest, profileId, messages, maxTokens, signal, onUpdate, custom }) {

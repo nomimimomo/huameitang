@@ -9,7 +9,7 @@ import {createMail} from '../proactive-mail.mjs'
 test('release manifest and global entry agree',()=>{
  const m=JSON.parse(readFileSync(new URL('../manifest.json',import.meta.url)))
  assert.deepEqual([m.display_name,m.version,m.minimum_client_version,m.auto_update,m.generate_interceptor],
- ['话梅糖','0.6','1.13.4',true,'huameitangGenerateInterceptor'])
+ ['话梅糖','0.7','1.13.4',true,'huameitangGenerateInterceptor'])
 })
 
 test('group chat routes by avatar, rechecks members and fails closed on numeric zero',async()=>{

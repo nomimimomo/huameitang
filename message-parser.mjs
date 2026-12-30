@@ -9,7 +9,7 @@ const negative = /状态栏|好感(?:度)?\s*[:：|+\-\d]|\b(?:HP|MP)\s*[:：|\d
 function exclusions(raw, aliases) {
     const ranges = [];
     const stack = [];
-    for (const m of raw.matchAll(/<(\/?)(status|forum|moments|think|reasoning|details|div|section|aside|script|style|theater)\b[^>]*>/gi)) {
+    for (const m of raw.matchAll(/<(\/?)(status|status_block|forum|moments|think(?:ing)?|thought|think_nya|reasoning|cot|os|summary|小总结|小剧场|comment|吐槽|options|updatevariable|ztl|peek_phone|details|div|section|aside|script|style|theater)(?=[\s/>])[^>]*>/gi)) {
         const tag = key(m[2]);
         if (!m[1]) {
             stack.push({ tag, start: m.index, open: m[0] });
@@ -178,7 +178,7 @@ function htmlBlocks(raw, take, aliases) {
 /** Pure floor parser. Multiple rows in one JSON envelope share its raw range. */
 export function parseMessages({ mes, is_user = false, is_system = false, name: floorName }, { name1, userPersonaName, customFormats } = {}) {
     if (is_system || typeof mes !== 'string') return [];
-    const normalized=/[&\u200b-\u200f\u2060\ufeff]|<(?:think|reasoning)/i.test(mes)
+    const normalized=/[&\u200b-\u200f\u2060\ufeff]|<(?:think|thought|reasoning|cot|os|summary|小总结|小剧场|comment|吐槽|options|UpdateVariable|Status_block|ztl|peek_phone)/i.test(mes)
         ? preprocess(mes) : {text:mes};
     mes=normalized.text;
     const aliases = new Set([name1, userPersonaName, '你', '我', 'user', '{{user}}'].map(key).filter(Boolean));
@@ -273,12 +273,21 @@ function preprocess(raw) {
     }
     offsets.push(raw.length);
     const stack=[];
-    let masked='',last=0;
-    for(const m of text.matchAll(/<(\/?)(think(?:ing)?|reasoning)\b[^>]*>/gi)){
+    let masked='',last=0,detailsDepth=0;
+    for(const m of text.matchAll(/<(\/?)(details|think_nya|think(?:ing)?|thought|reasoning|cot|os|summary|小总结|小剧场|comment|吐槽|options|updatevariable|status_block|ztl|peek_phone)(?=[\s/>])[^>]*>/gi)){
+        const tag=m[2].toLowerCase();
+        if(tag==='details'){
+            if(!stack.length){
+                if(!m[1]) detailsDepth++;
+                else if(detailsDepth>0) detailsDepth--;
+            }
+            continue;
+        }
+        if(tag==='summary' && detailsDepth>0 && stack.at(-1)!=='summary') continue;
         if(!m[1]){
             if(!stack.length) masked+=text.slice(last,m.index);
-            stack.push(m[2].toLowerCase());
-        } else if(stack.at(-1)===m[2].toLowerCase()){
+            stack.push(tag);
+        } else if(stack.at(-1)===tag){
             stack.pop();
             if(!stack.length){
                 last=m.index+m[0].length;

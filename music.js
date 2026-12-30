@@ -1,5 +1,7 @@
 import {createGroupListeningState,getActiveGroupAvatars,resolveFloorAvatar} from './group-context.mjs'
 import {getAudioHost,mediaControls} from './audio-host.mjs'
+import {mountPodcastBgm} from './podcast-bgm-ui.mjs'
+import {translate} from './i18n.mjs'
 import {question,verdict} from './together.mjs'
 import * as native from './common.js';
 import {songsFromText,songId,audioUrl,accountQr,createQueue} from './songs.mjs';
@@ -25,20 +27,27 @@ if(!container||document.getElementById('pocket-music'))return false;
  const status=make('p');status.setAttribute('role','status');
  const qr=make('div'), results=make('div'), pending=make('div'), waiting=make('div');
  const hostAudio=getAudioHost(),audio=hostAudio.audio
- let blocked=false,clearMedia=()=>{},previousTrack
+ const audioSession=deps.audioSession
+ const tr=(k,...args)=>translate(deps.tr?host():host(),k,...args)
+ const isMusicOwner=()=>!audioSession||audioSession.getState().owner==='music'
+ let blocked=false,clearMedia=()=>{},previousTrack,podcastBgm=null
  function denied(){
+  if(!isMusicOwner())return
   blocked=true;audio.pause();transport.textContent=status.textContent='点击继续播放'
  }
  audio.addEventListener('hmt-denied',denied)
  const transport=button('播放',async()=>{
+  if(!audio.paused&&isMusicOwner())audioSession?.setPauseReason('USER_PAUSE')
   try{await hostAudio.toggle()}catch(e){
    if(e?.name!=='NotAllowedError')status.textContent='请先选择可播歌曲'
   }
  })
  const seek=make('input')
  seek.type='range';seek.min=0;seek.max=100;seek.value=0;seek.setAttribute('aria-label','播放进度')
- seek.oninput=()=>{if(Number.isFinite(audio.duration))audio.currentTime=audio.duration*seek.value/100}
+ seek.oninput=()=>{if(isMusicOwner()&&Number.isFinite(audio.duration))audio.currentTime=audio.duration*seek.value/100}
  const unsubscribe=hostAudio.subscribe(()=>{
+  updateNowBar()
+  if(!isMusicOwner())return
   transport.textContent=blocked?'点击继续播放':audio.paused?'播放':'暂停'
   seek.value=audio.duration?audio.currentTime/audio.duration*100:0
  })
@@ -169,19 +178,30 @@ if(!container||document.getElementById('pocket-music'))return false;
  controls.append(el('small','开启后发送短角色设定、歌名、歌手和最近三首的偏好。明确不喜欢时可切到下一首可播歌曲。'))
  avatar()
  function bind(){
- audio.onpause=()=>{if(slot)invalidate()}
- audio.onended=()=>{if(slot)invalidate()}
- audio.onerror=()=>{invalidate();status.textContent='音源加载失败，请手动另选。'}
+ audio.onpause=()=>{if(isMusicOwner()&&slot)invalidate()}
+ audio.onended=()=>{if(isMusicOwner()&&slot)invalidate()}
+ audio.onerror=()=>{if(!isMusicOwner())return;invalidate();status.textContent='音源加载失败，请手动另选。'}
  audio.onplaying=async()=>{
+   if(!isMusicOwner())return
    const p=slot
    if(!p||audio.src!==p.url)return
    if(blocked){blocked=false;transport.textContent='暂停';status.textContent=p.trial?'VIP 试听':''}
    if(p.used||p.token!==playing)return
    clearMedia()
-   clearMedia=mediaControls(p.track,{
-    nexttrack:()=>{const next=queue.list()[0];if(next)play(next)},
-    previoustrack:()=>{if(previousTrack)play(previousTrack)},
-   })
+   if(audioSession){
+    audioSession.setMediaActions({
+     metadata:{title:p.track.title,artist:p.track.artist||''},
+     actions:{
+      nexttrack:()=>{const next=queue.list()[0];if(next)play(next)},
+      previoustrack:()=>{if(previousTrack)play(previousTrack)},
+     }
+    })
+   }else{
+    clearMedia=mediaControls(p.track,{
+     nexttrack:()=>{const next=queue.list()[0];if(next)play(next)},
+     previoustrack:()=>{if(previousTrack)play(previousTrack)},
+    })
+   }
    p.used=true;p.time=Date.now();queue.take(p.track.id);drawQueue()
    if(p.auto||!session||p.chat!==key()||p.session!==session)return
    const c=host(),ch=partnerCard(c),id=sel.value,s=session
@@ -242,6 +262,13 @@ if(!container||document.getElementById('pocket-music'))return false;
    if(guard)++playing
    previousTrack=slot?.track
    blocked=false
+   audioSession?.claimOwner('music',{
+    itemId:track.id,
+    title:track.title,
+    onYield:nextOwner=>{
+     if(nextOwner!=='music'){invalidate();clearMedia();clearMedia=()=>{};slot=null;transport.textContent='播放'}
+    }
+   })
    slot={session,token:playing,track,chat,url,trial,auto:!!guard||failures>0,used:false}
    title.textContent=track.title;artist.textContent=(track.artist||'未知歌手')+(trial?' · VIP 试听':'')
    status.textContent=(failures?'已跳过 '+failures+' 首不可播歌曲。':'')+(trial?'VIP 试听':'')
@@ -340,15 +367,63 @@ if(!container||document.getElementById('pocket-music'))return false;
  const options=el('details')
  options.open=false
  options.append(el('summary','一起听连接'),controls)
- panel.append(summary)
- if(demo){
-  panel.append(el('strong','模拟体验 · 虚构角色、本地旋律、假扫码与固定回答'))
-  panel.append(button('切换示例角色',()=>{provider.swap();onContextChange()}))
+ const subtabs=el('div'),neteaseView=el('div'),podcastView=el('div'),bgmView=el('div')
+ subtabs.className='hmt-subtabs'
+ podcastView.hidden=bgmView.hidden=true
+ let activeSubTab='music'
+ const nowBar=el('div'),nowJump=button('',()=>selectSubTab(audioSession?.getState().owner||'music')),nowToggle=button('',()=>{
+  const owner=audioSession?.getState().owner
+  if(owner==='podcast'||owner==='bgm')podcastBgm?.toggleActive()
+  else transport.click()
+ })
+ nowBar.className='hmt-nowbar'
+ nowBar.hidden=true
+ nowBar.append(nowJump,nowToggle)
+ function updateNowBar(){
+  const st=audioSession?.getState()
+  if(!st||st.owner==='none'||st.owner===activeSubTab||!st.title){nowBar.hidden=true;return}
+  const label=st.owner==='podcast'?tr('hmt.media.tabPodcast'):st.owner==='bgm'?tr('hmt.media.tabBgm'):tr('hmt.media.tabNetease')
+  nowJump.textContent=label+' · '+st.title
+  nowToggle.textContent=audio.paused||audio.ended?tr('hmt.watch.play'):tr('hmt.watch.pause')
+  nowBar.hidden=false
  }
- panel.append(card,status)
- if(demo)panel.append(button('播放《晴天站台》',()=>play(provider.tracks[0])))
+ const tabBtns={
+  music:button(tr('hmt.media.tabNetease'),()=>selectSubTab('music')),
+  podcast:button(tr('hmt.media.tabPodcast'),()=>selectSubTab('podcast')),
+  bgm:button(tr('hmt.media.tabBgm'),()=>selectSubTab('bgm')),
+ }
+ function selectSubTab(next){
+  activeSubTab=next
+  neteaseView.hidden=next!=='music'
+  podcastView.hidden=next!=='podcast'
+  bgmView.hidden=next!=='bgm'
+  for(const [k,b] of Object.entries(tabBtns))b.setAttribute('aria-pressed',String(k===next))
+  updateNowBar()
+  podcastBgm?.syncUi?.()
+ }
+ subtabs.append(tabBtns.music,tabBtns.podcast,tabBtns.bgm)
+ for(const [k,b] of Object.entries(tabBtns))b.setAttribute('aria-pressed',String(k==='music'))
+ panel.append(summary,subtabs,nowBar)
+ if(demo){
+  neteaseView.append(el('strong','模拟体验 · 虚构角色、本地旋律、假扫码与固定回答'))
+  neteaseView.append(button('切换示例角色',()=>{provider.swap();onContextChange()}))
+ }
+ neteaseView.append(card,status)
+ if(demo)neteaseView.append(button('播放《晴天站台》',()=>play(provider.tracks[0])))
  if(!demo)options.firstChild.textContent='一起听发送范围'
- panel.append(options,bar,results,waiting,requestSong,pending,account)
+ neteaseView.append(options,bar,results,waiting,requestSong,pending,account)
+ panel.append(neteaseView,podcastView,bgmView)
+ podcastBgm=mountPodcastBgm({
+  podcastRoot:podcastView,
+  bgmRoot:bgmView,
+  audioHost:hostAudio,
+  audioSession,
+  setBookmarkHandler:deps.setBookmarkHandler,
+  confirmEndTogether:()=>!session||window.confirm(tr('hmt.media.confirmEndTogether')),
+  endTogether:()=>end(),
+  onTrack:t=>{deps.onTrack?.(t);updateNowBar()},
+  getLocaleCtx:host,
+ })
  query.addEventListener('keydown',e=>{if(e.key==='Enter')search(query.value);});
 
  const ev=host()?.eventTypes, bus=host()?.eventSource, off=[]
@@ -366,7 +441,13 @@ if(!container||document.getElementById('pocket-music'))return false;
  function onContextChange(){
   if(disposed)return
   stopQr()
-  ++playing;end();clearMedia();clearMedia=()=>{};blocked=false;previousTrack=null;slot=null;audio.pause();audio.removeAttribute("src");audio.load();deps.onTrack?.({});title.textContent='选一首歌';artist.textContent='从搜索或歌单开始';avatar();status.textContent='';query.value='';for(const t of queue.list())queue.take(t.id);drawQueue();++found;results.replaceChildren();drawPicks();
+  const keepExternal=audioSession&&['podcast','bgm'].includes(audioSession.getState().owner)
+  ++playing;end();clearMedia();clearMedia=()=>{};blocked=false;previousTrack=null;slot=null
+  if(!keepExternal){
+   audio.pause();audio.removeAttribute("src");audio.load();deps.onTrack?.({});
+  }
+  title.textContent='选一首歌';artist.textContent='从搜索或歌单开始';avatar();status.textContent='';query.value='';for(const t of queue.list())queue.take(t.id);drawQueue();++found;results.replaceChildren();drawPicks();
+  updateNowBar()
   seed()
  }
  for(const name of ['CONNECTION_PROFILE_UPDATED','CONNECTION_PROFILE_DELETED'])
@@ -396,10 +477,10 @@ if(!container||document.getElementById('pocket-music'))return false;
   onContextChange,
   destroy(){
    if(disposed)return
-   disposed=true;stopQr();end();clearMedia();++playing;++found;slot=null
+   disposed=true;stopQr();end();clearMedia();podcastBgm?.destroy();++playing;++found;slot=null
    for(const unsubscribe of off)unsubscribe()
    audio.onpause=audio.onended=audio.onerror=audio.onplaying=null
-   audio.pause();audio.removeAttribute('src');audio.load()
+   if(isMusicOwner()){audio.pause();audio.removeAttribute('src');audio.load()}
    audio.removeEventListener('hmt-denied',denied);unsubscribe();if(demo)provider.destroy()
    panel.remove()
   }

@@ -18,6 +18,7 @@ export function normalizeSafeEntry(entry) {
     }
     const position = Number(safe.position);
     safe.position = Number.isFinite(position) ? Math.max(0, Math.min(6, Math.trunc(position))) : 0;
+    if (safe.constant && safe.vectorized) safe.vectorized = false;
     return structuredClone(safe);
 }
 

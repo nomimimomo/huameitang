@@ -1,4 +1,5 @@
 import {getAudioHost} from './audio-host.mjs'
+import {createAudioSession} from './audio-session.mjs'
 import {createAudioDucking} from './audio-ducking.mjs'
 import {translate} from './i18n.mjs'
 import {mountAU} from './au.js'
@@ -181,12 +182,27 @@ function install(demo){
   }
   settings.append(label,el('label',tr('hmt.settings.interval')),interval,el('small',tr('hmt.risk.connection')))
   const audio=getAudioHost().audio
+  let bookmarkHandler=null
+  const audioSession=createAudioSession({
+   audio,win:window,doc:document,
+   onBookmarkTick:info=>bookmarkHandler?.(info)
+  })
+  deps.audioSession=audioSession
+  deps.setBookmarkHandler=fn=>{bookmarkHandler=fn}
   if(Number.isFinite(config.baseVolume)){
    try{audio.volume=config.baseVolume}catch{} // Read-only media volume.
   }
   let base=audio.volume
-  const duck=createAudioDucking({musicAudio:audio,getBaseVolume:()=>base,
-   isEnabled:()=>config.duck!==false,pauseFallback:true})
+  const duck=createAudioDucking({
+   musicAudio:audio,
+   getBaseVolume:()=>base,
+   isEnabled:()=>config.duck!==false,
+   pauseFallback:true,
+   preferPause:()=>audioSession.shouldPreferDuckPause(),
+   canResume:()=>audioSession.canDuckResume(),
+   onDuckPause:()=>audioSession.setPauseReason('TTS_DUCK_PAUSE'),
+   onDuckRestore:()=>{if(audioSession.getState().pauseReason==='TTS_DUCK_PAUSE')audioSession.setPauseReason('NONE')}
+  })
   function rememberVolume(){
    if(duck.active||audio.volume===base)return
    config.baseVolume=base=audio.volume
@@ -197,13 +213,18 @@ function install(demo){
    if(!audio.getAttribute('src')?.startsWith('data:audio/wav;'))syncBus.claimAudio(Date.now())
   }
   audio.addEventListener('play',onAudioPlay)
-  const offAudio=syncBus.onAudioClaim(()=>{if(!audio.paused)audio.pause()})
+  const offAudio=syncBus.onAudioClaim(()=>{
+   duck.cancelResume()
+   audioSession.setPauseReason('TAB_PREEMPTED')
+   if(!audio.paused)audio.pause()
+  })
   cleanup.push(()=>{
    audio.removeEventListener('volumechange',rememberVolume)
    audio.removeEventListener('play',onAudioPlay)
    offAudio()
    duck.restoreNow()
    duck.dispose()
+   audioSession.dispose()
   })
   for(const flag of ['duck','shortcut']){
    const option=el('label',tr('hmt.settings.'+flag)),box=el('input')
@@ -359,7 +380,7 @@ function install(demo){
   }
   async function openDiagnosticDialog(){
    const reportText=await buildDiagnosticReport({
-    ctx:host,win:window,doc:document,extensionVersion:'0.6',hmtMetrics:collectMetrics()
+    ctx:host,win:window,doc:document,extensionVersion:'0.7',hmtMetrics:collectMetrics()
    })
    if(diagDisposed)return
    activeDialog?.remove()

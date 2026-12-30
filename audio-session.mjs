@@ -1,0 +1,424 @@
+const PAUSE_REASONS = new Set([
+    'NONE',
+    'USER_PAUSE',
+    'OS_INTERRUPT',
+    'TAB_PREEMPTED',
+    'TTS_DUCK_PAUSE',
+]);
+
+const TIMEUPDATE_THROTTLE_MS = 2500;
+
+function getMediaSession(nav) {
+    try {
+        return nav?.mediaSession ?? null;
+    } catch {
+        return null;
+    }
+}
+
+function updatePositionState(ms, audio, streamKind) {
+    if (!ms || typeof ms.setPositionState !== 'function') return;
+    if (
+        streamKind === 'SEEKABLE_VOD' &&
+        audio &&
+        Number.isFinite(audio.duration) &&
+        audio.duration > 0 &&
+        Number.isFinite(audio.playbackRate) &&
+        audio.playbackRate > 0
+    ) {
+        const rawPos = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+        const position = Math.min(Math.max(0, rawPos), audio.duration);
+        try {
+            ms.setPositionState({
+                duration: audio.duration,
+                playbackRate: audio.playbackRate,
+                position,
+            });
+        } catch {}
+    } else {
+        try {
+            ms.setPositionState(null);
+        } catch {}
+    }
+}
+
+export function probeStreamCapabilities(audio) {
+    if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) {
+        return { kind: 'LIVE_STREAM', canBookmark: false, duration: Infinity };
+    }
+    const duration = audio.duration;
+    let span = 0;
+    try {
+        const seekable = audio.seekable;
+        if (seekable && seekable.length > 0) {
+            const start = seekable.start(0);
+            const end = seekable.end(seekable.length - 1);
+            if (Number.isFinite(start) && Number.isFinite(end)) {
+                span = end - start;
+            }
+        }
+    } catch {
+        span = 0;
+    }
+    if (span > 0 && span >= Math.min(duration * 0.9, duration - 2)) {
+        return { kind: 'SEEKABLE_VOD', canBookmark: true, duration };
+    }
+    return { kind: 'NON_SEEKABLE', canBookmark: false, duration };
+}
+
+export function syncMediaSession({
+    audio,
+    mode = 'none',
+    streamKind = 'NON_SEEKABLE',
+    metadata,
+    actions = {},
+    nav = globalThis.navigator,
+} = {}) {
+    const ms = getMediaSession(nav);
+    if (!ms) return;
+
+    if (metadata) {
+        try {
+            ms.metadata = new MediaMetadata({ ...metadata });
+        } catch {}
+    } else if (mode === 'none') {
+        try {
+            ms.metadata = null;
+        } catch {}
+    }
+
+    const handlers = actions && typeof actions === 'object' ? actions : {};
+    const setHandler = (name, fn) => {
+        if (typeof ms.setActionHandler !== 'function') return;
+        try {
+            ms.setActionHandler(name, typeof fn === 'function' ? fn : null);
+        } catch {}
+    };
+
+    // Avoid iOS lock-screen slot conflict: registering seek* hides prev/next.
+    if (mode === 'podcast') {
+        setHandler('previoustrack', null);
+        setHandler('nexttrack', null);
+        if (streamKind === 'SEEKABLE_VOD') {
+            setHandler('seekbackward', handlers.seekbackward);
+            setHandler('seekforward', handlers.seekforward);
+            setHandler('seekto', handlers.seekto);
+        } else {
+            setHandler('seekbackward', null);
+            setHandler('seekforward', null);
+            setHandler('seekto', null);
+        }
+    } else {
+        setHandler('seekbackward', null);
+        setHandler('seekforward', null);
+        setHandler('seekto', null);
+        if (mode === 'none') {
+            setHandler('previoustrack', null);
+            setHandler('nexttrack', null);
+        } else {
+            setHandler('previoustrack', handlers.previoustrack);
+            setHandler('nexttrack', handlers.nexttrack);
+        }
+    }
+
+    if ('play' in handlers) {
+        setHandler('play', mode === 'none' ? null : handlers.play);
+    }
+    if ('pause' in handlers) {
+        setHandler('pause', mode === 'none' ? null : handlers.pause);
+    }
+
+    updatePositionState(ms, audio, streamKind);
+}
+
+export function createAudioSession({
+    audio,
+    win = globalThis,
+    doc = globalThis.document,
+    nav = globalThis.navigator,
+    now = () => Date.now(),
+    onStateChange,
+    onBookmarkTick,
+} = {}) {
+    const state = {
+        owner: 'none',
+        itemId: null,
+        title: '',
+        requestId: 0,
+        pauseReason: 'NONE',
+        hasTabClaim: true,
+        streamKind: 'NON_SEEKABLE',
+        canBookmark: false,
+        duration: 0,
+    };
+
+    let currentYield = null;
+    let currentMetadata;
+    let currentActions = {};
+    let disposed = false;
+    let lastTimeUpdateAt = -Infinity;
+
+    function getState() {
+        return { ...state };
+    }
+
+    function emitState() {
+        onStateChange?.(getState());
+    }
+
+    function applyCapabilities(caps) {
+        state.streamKind = caps.kind;
+        state.canBookmark = caps.canBookmark;
+        state.duration = caps.duration;
+    }
+
+    function syncCurrentMediaSession() {
+        syncMediaSession({
+            audio,
+            mode: state.owner,
+            streamKind: state.streamKind,
+            metadata: currentMetadata,
+            actions: currentActions,
+            nav,
+        });
+    }
+
+    function syncPositionState() {
+        updatePositionState(getMediaSession(nav), audio, state.streamKind);
+    }
+
+    function emitBookmark(ended = false) {
+        onBookmarkTick?.({
+            owner: state.owner,
+            itemId: state.itemId,
+            position: Number.isFinite(audio?.currentTime) ? audio.currentTime : 0,
+            duration: state.duration,
+            canBookmark: state.canBookmark,
+            streamKind: state.streamKind,
+            ended: !!ended,
+        });
+    }
+
+    function refreshCapabilities() {
+        const caps = probeStreamCapabilities(audio);
+        applyCapabilities(caps);
+        syncCurrentMediaSession();
+        emitState();
+        return { ...caps };
+    }
+
+    function claimOwner(owner, { itemId = null, title = '', onYield, metadata, actions } = {}) {
+        if (disposed) {
+            return { requestId: state.requestId, isCurrent: () => false };
+        }
+        const prevYield = currentYield;
+        currentYield = null;
+        if (typeof prevYield === 'function') {
+            try {
+                prevYield(owner);
+            } catch {}
+        }
+
+        const requestId = ++state.requestId;
+        state.owner = owner;
+        state.itemId = itemId;
+        state.title = title;
+        state.pauseReason = 'NONE';
+        state.hasTabClaim = true;
+        currentYield = typeof onYield === 'function' ? onYield : null;
+        currentMetadata = metadata;
+        currentActions = actions && typeof actions === 'object' ? actions : {};
+        lastTimeUpdateAt = -Infinity;
+
+        if (audio && audio.readyState >= 1) {
+            applyCapabilities(probeStreamCapabilities(audio));
+        } else {
+            state.streamKind = 'NON_SEEKABLE';
+            state.canBookmark = false;
+            state.duration = 0;
+        }
+
+        syncCurrentMediaSession();
+        emitState();
+        return {
+            requestId,
+            isCurrent: () => !disposed && state.requestId === requestId && state.owner === owner,
+        };
+    }
+
+    function releaseOwner(owner) {
+        if (state.owner !== owner) return false;
+        state.owner = 'none';
+        state.itemId = null;
+        state.title = '';
+        state.pauseReason = 'NONE';
+        currentYield = null;
+        currentMetadata = undefined;
+        currentActions = {};
+        syncMediaSession({ mode: 'none', nav });
+        emitState();
+        return true;
+    }
+
+    function setMediaActions({ metadata, actions } = {}) {
+        if (metadata !== undefined) currentMetadata = metadata;
+        if (actions !== undefined) {
+            currentActions = actions && typeof actions === 'object' ? actions : {};
+        }
+        syncCurrentMediaSession();
+    }
+
+    function setPauseReason(reason) {
+        if (!PAUSE_REASONS.has(reason)) return false;
+        state.pauseReason = reason;
+        if (reason === 'TAB_PREEMPTED') {
+            state.hasTabClaim = false;
+        } else if (reason === 'NONE') {
+            state.hasTabClaim = true;
+        }
+        emitState();
+        return true;
+    }
+
+    function canDuckResume() {
+        return state.pauseReason === 'TTS_DUCK_PAUSE' && state.hasTabClaim;
+    }
+
+    function shouldPreferDuckPause() {
+        return state.owner === 'podcast';
+    }
+
+    function seekTo(targetSeconds) {
+        if (
+            state.streamKind !== 'SEEKABLE_VOD' ||
+            !audio ||
+            !Number.isFinite(audio.duration) ||
+            audio.duration <= 0
+        ) {
+            return false;
+        }
+        const raw = Number(targetSeconds);
+        if (!Number.isFinite(raw)) return false;
+        const clamped = Math.min(Math.max(0, raw), audio.duration);
+        audio.currentTime = clamped;
+        syncPositionState();
+        return true;
+    }
+
+    function seekBy(deltaSeconds) {
+        const base = Number.isFinite(audio?.currentTime) ? audio.currentTime : 0;
+        return seekTo(base + Number(deltaSeconds || 0));
+    }
+
+    function onLoadedMetadata() {
+        if (disposed) return;
+        refreshCapabilities();
+    }
+
+    function onPlay() {
+        if (disposed) return;
+        if (state.pauseReason !== 'NONE' && state.pauseReason !== 'TTS_DUCK_PAUSE') {
+            state.pauseReason = 'NONE';
+            state.hasTabClaim = true;
+            emitState();
+        }
+        syncCurrentMediaSession();
+    }
+
+    function onTimeUpdate() {
+        if (disposed) return;
+        const timestamp = now();
+        if (timestamp - lastTimeUpdateAt < TIMEUPDATE_THROTTLE_MS) return;
+        lastTimeUpdateAt = timestamp;
+        emitBookmark(false);
+    }
+
+    function onPause() {
+        if (disposed) return;
+        emitBookmark(false);
+    }
+
+    function onSeeked() {
+        if (disposed) return;
+        syncPositionState();
+        emitBookmark(false);
+    }
+
+    function onEnded() {
+        if (disposed) return;
+        emitBookmark(true);
+    }
+
+    function onForeground() {
+        if (disposed) return;
+        if (audio?.paused && state.owner !== 'none' && state.pauseReason === 'NONE') {
+            state.pauseReason = 'OS_INTERRUPT';
+            emitState();
+        }
+        if (state.owner === 'podcast' && state.canBookmark) {
+            emitBookmark(false);
+        }
+        syncCurrentMediaSession();
+    }
+
+    function onVisibilityChange() {
+        if (doc?.visibilityState === 'visible') onForeground();
+    }
+
+    const audioListeners = [
+        ['loadedmetadata', onLoadedMetadata],
+        ['play', onPlay],
+        ['playing', onPlay],
+        ['timeupdate', onTimeUpdate],
+        ['pause', onPause],
+        ['seeked', onSeeked],
+        ['ended', onEnded],
+    ];
+
+    if (audio && typeof audio.addEventListener === 'function') {
+        for (const [type, fn] of audioListeners) {
+            audio.addEventListener(type, fn);
+        }
+    }
+    if (doc && typeof doc.addEventListener === 'function') {
+        doc.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (win && typeof win.addEventListener === 'function') {
+        win.addEventListener('pageshow', onForeground);
+        win.addEventListener('focus', onForeground);
+    }
+
+    function dispose() {
+        if (disposed) return;
+        disposed = true;
+        currentYield = null;
+        if (audio && typeof audio.removeEventListener === 'function') {
+            for (const [type, fn] of audioListeners) {
+                audio.removeEventListener(type, fn);
+            }
+        }
+        if (doc && typeof doc.removeEventListener === 'function') {
+            doc.removeEventListener('visibilitychange', onVisibilityChange);
+        }
+        if (win && typeof win.removeEventListener === 'function') {
+            win.removeEventListener('pageshow', onForeground);
+            win.removeEventListener('focus', onForeground);
+        }
+        syncMediaSession({ mode: 'none', nav });
+    }
+
+    return {
+        getState,
+        claimOwner,
+        releaseOwner,
+        setMediaActions,
+        setPauseReason,
+        canDuckResume,
+        shouldPreferDuckPause,
+        seekBy,
+        seekTo,
+        refreshCapabilities,
+        emitBookmark,
+        dispose,
+    };
+}

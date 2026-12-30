@@ -1,4 +1,6 @@
 import {translate} from './i18n.mjs'
+import {formatRequestError} from './stream-request.mjs'
+export {formatRequestError}
 export const ctx=()=>SillyTavern.getContext()
 import {resolveScopeKey} from './group-context.mjs'
 export const key=()=>{const c=ctx();return c.groupId!=null?resolveScopeKey(c):JSON.stringify([c.chatId,c.characterId,c.characters?.[c.characterId]?.avatar])}
@@ -33,7 +35,13 @@ export function picker(parent,title){
 }
 export async function ask(id,messages,max,signal){
  if(!profiles().some(p=>p.id===id))throw Error('请先选择可用的独立 API 连接')
- const r=await ctx().ConnectionManagerRequestService.sendRequest(id,messages,max,{stream:false,extractData:true,includePreset:false,includeInstruct:false,signal:signal?AbortSignal.any([signal,AbortSignal.timeout(60000)]):AbortSignal.timeout(60000)})
+ let r
+ try{
+  r=await ctx().ConnectionManagerRequestService.sendRequest(id,messages,max,{stream:false,extractData:true,includePreset:false,includeInstruct:false,signal:signal?AbortSignal.any([signal,AbortSignal.timeout(60000)]):AbortSignal.timeout(60000)})
+ }catch(err){
+  if(err?.name==='AbortError')throw err
+  throw new Error(formatRequestError(err))
+ }
  if(typeof r?.content!=='string'||!r.content.trim())throw Error('连接未返回文本')
  return r.content.trim()
 }
