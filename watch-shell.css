@@ -298,3 +298,7 @@ dialog.hmt-dialog button {
 .hmt-watch .hmt-feed .hmt-media-row { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
 .hmt-watch .hmt-feed .hmt-media-row button { flex: 1; min-width: 44px; min-height: 44px; }
 .hmt-watch .hmt-feed .hmt-media-link { color: var(--watch-QuoteColor, inherit); overflow-wrap: anywhere; text-decoration: underline; }
+.hmt-watch .hmt-feed .hmt-playlist-bar { flex-wrap: wrap; }
+.hmt-watch .hmt-feed .hmt-playlist-bar button[aria-pressed="true"] { font-weight: bold; background: rgba(128,128,128,0.12); background: color-mix(in srgb, currentColor 12%, transparent); }
+.hmt-watch .hmt-feed .hmt-search-results { gap: 8px; }
+.hmt-watch .hmt-feed .hmt-rate-btn { font-variant-numeric: tabular-nums; }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import {
+    PODCAST_RATES,
     probeStreamCapabilities,
     syncMediaSession,
     createAudioSession,
@@ -25,6 +26,7 @@ function makeAudio({
     duration = 120,
     currentTime = 0,
     playbackRate = 1,
+    defaultPlaybackRate = 1,
     paused = false,
     readyState = 1,
     seekable = makeSeekable([[0, duration]]),
@@ -33,6 +35,7 @@ function makeAudio({
         duration,
         currentTime,
         playbackRate,
+        defaultPlaybackRate,
         paused,
         readyState,
         seekable,
@@ -77,7 +80,12 @@ function withMediaMetadata(fn) {
     }
 }
 
-function makeSessionFixture({ audioOpts, startTime = 0, visibilityState = 'visible' } = {}) {
+function makeSessionFixture({
+    audioOpts,
+    startTime = 0,
+    visibilityState = 'visible',
+    initialPodcastRate,
+} = {}) {
     let clock = startTime;
     const audio = makeAudio(audioOpts);
     const win = new EventTarget();
@@ -91,6 +99,7 @@ function makeSessionFixture({ audioOpts, startTime = 0, visibilityState = 'visib
         doc,
         nav: media.nav,
         now: () => clock,
+        initialPodcastRate,
         onStateChange: s => states.push(s),
         onBookmarkTick: b => bookmarks.push(b),
     });
@@ -502,7 +511,7 @@ test('foreground calibration detects OS_INTERRUPT, bookmarks podcast VOD only, a
     // Dispose removes all listeners and clears MediaSession.
     f.session.dispose();
     f.session.dispose();
-    for (const type of ['loadedmetadata', 'play', 'playing', 'timeupdate', 'pause', 'seeked', 'ended']) {
+    for (const type of ['loadedmetadata', 'play', 'playing', 'timeupdate', 'pause', 'seeked', 'ended', 'ratechange']) {
         assert.equal(getEventListeners(f.audio, type).length, 0);
     }
     assert.equal(getEventListeners(f.doc, 'visibilitychange').length, 0);
@@ -565,4 +574,214 @@ test('R3 delayed seekable range updates streamKind on canplay/progress and enabl
     assert.equal(f.session.getState().streamKind, 'SEEKABLE_VOD');
     assert.equal(f.session.seekTo(200), true);
     assert.equal(f.audio.currentTime, 200);
+});
+
+test('PODCAST_RATES exposes exact supported playback speeds', () => {
+    assert.deepEqual([...PODCAST_RATES], [0.75, 1, 1.25, 1.5, 2]);
+});
+
+test('createAudioSession initializes preservesPitch with webkitPreservesPitch fallback', () => {
+    const stdAudio = Object.assign(makeAudio(), {
+        preservesPitch: false,
+        webkitPreservesPitch: false,
+    });
+    createAudioSession({ audio: stdAudio, win: new EventTarget(), doc: new EventTarget(), nav: makeNav().nav });
+    assert.equal(stdAudio.preservesPitch, true);
+    assert.equal(stdAudio.webkitPreservesPitch, false);
+
+    const webkitAudio = Object.assign(makeAudio(), { webkitPreservesPitch: false });
+    createAudioSession({ audio: webkitAudio, win: new EventTarget(), doc: new EventTarget(), nav: makeNav().nav });
+    assert.equal(webkitAudio.webkitPreservesPitch, true);
+
+    const throwingAudio = makeAudio();
+    Object.defineProperty(throwingAudio, 'preservesPitch', {
+        configurable: true,
+        get() { return false; },
+        set() { throw new Error('blocked'); },
+    });
+    assert.doesNotThrow(() => {
+        createAudioSession({ audio: throwingAudio, win: new EventTarget(), doc: new EventTarget(), nav: makeNav().nav });
+    });
+});
+
+test('setPodcastRate validates enum, persists preference, and applies only for podcast owner', () => {
+    const fBadInit = makeSessionFixture({ initialPodcastRate: 3 });
+    assert.equal(fBadInit.session.getPodcastRate(), 1);
+    assert.equal(fBadInit.session.getState().playbackRate, 1);
+
+    const f = makeSessionFixture({
+        initialPodcastRate: 1.25,
+        audioOpts: { duration: 300, currentTime: 10, readyState: 1 },
+    });
+    assert.equal(f.session.getPodcastRate(), 1.25);
+
+    for (const invalid of [0, -1, 0.5, 1.1, 3, NaN, Infinity, '1.5', null, undefined]) {
+        assert.equal(f.session.setPodcastRate(invalid), false);
+    }
+    assert.equal(f.session.getPodcastRate(), 1.25);
+
+    // Non-podcast owners stay at 1x while preference is saved
+    f.session.claimOwner('bgm', { itemId: 'rain' });
+    assert.equal(f.session.setPodcastRate(1.5), true);
+    assert.equal(f.session.getPodcastRate(), 1.5);
+    assert.equal(f.audio.defaultPlaybackRate, 1);
+    assert.equal(f.audio.playbackRate, 1);
+    assert.equal(f.session.getState().playbackRate, 1);
+
+    f.session.claimOwner('music', { itemId: 'song-1' });
+    assert.equal(f.session.setPodcastRate(2), true);
+    assert.equal(f.session.getPodcastRate(), 2);
+    assert.equal(f.audio.defaultPlaybackRate, 1);
+    assert.equal(f.audio.playbackRate, 1);
+    assert.equal(f.session.getState().playbackRate, 1);
+
+    // Podcast owner applies both defaultPlaybackRate and playbackRate
+    f.session.claimOwner('podcast', { itemId: 'ep-1' });
+    assert.equal(f.audio.defaultPlaybackRate, 2);
+    assert.equal(f.audio.playbackRate, 2);
+    assert.equal(f.session.getState().playbackRate, 2);
+
+    assert.equal(f.session.setPodcastRate(0.75), true);
+    assert.equal(f.audio.defaultPlaybackRate, 0.75);
+    assert.equal(f.audio.playbackRate, 0.75);
+    assert.equal(f.session.getState().playbackRate, 0.75);
+    assert.equal(f.media.positionCalls.at(-1)?.playbackRate, 0.75);
+});
+
+test('switching podcast (1.5x) to bgm/music and releaseOwner reset rate to 1 and restore on return', () => {
+    const f = makeSessionFixture({
+        audioOpts: { duration: 300, currentTime: 30, readyState: 1 },
+    });
+
+    f.session.claimOwner('podcast', { itemId: 'ep-1' });
+    assert.equal(f.session.setPodcastRate(1.5), true);
+    assert.equal(f.audio.defaultPlaybackRate, 1.5);
+    assert.equal(f.audio.playbackRate, 1.5);
+    assert.equal(f.session.getState().playbackRate, 1.5);
+
+    f.session.claimOwner('bgm', { itemId: 'forest' });
+    assert.equal(f.audio.defaultPlaybackRate, 1);
+    assert.equal(f.audio.playbackRate, 1);
+    assert.equal(f.session.getState().playbackRate, 1);
+    assert.equal(f.session.getPodcastRate(), 1.5);
+
+    f.session.claimOwner('podcast', { itemId: 'ep-2' });
+    assert.equal(f.audio.defaultPlaybackRate, 1.5);
+    assert.equal(f.audio.playbackRate, 1.5);
+    assert.equal(f.session.getState().playbackRate, 1.5);
+
+    assert.equal(f.session.releaseOwner('podcast'), true);
+    assert.equal(f.audio.defaultPlaybackRate, 1);
+    assert.equal(f.audio.playbackRate, 1);
+    assert.equal(f.session.getState().playbackRate, 1);
+    assert.equal(f.session.getPodcastRate(), 1.5);
+});
+
+test('loadedmetadata and play idempotently reapply podcastRate after browser reset', () => {
+    const audio = makeAudio({ duration: 300, currentTime: 0, readyState: 1 });
+    let rate = 1;
+    let rateWrites = 0;
+    Object.defineProperty(audio, 'playbackRate', {
+        configurable: true,
+        get() { return rate; },
+        set(val) {
+            rateWrites += 1;
+            rate = val;
+        },
+    });
+    const media = makeNav();
+    const session = createAudioSession({
+        audio,
+        win: new EventTarget(),
+        doc: new EventTarget(),
+        nav: media.nav,
+        initialPodcastRate: 1.5,
+    });
+
+    session.claimOwner('podcast', { itemId: 'ep-1' });
+    assert.equal(rate, 1.5);
+    assert.equal(audio.defaultPlaybackRate, 1.5);
+    const writesAfterClaim = rateWrites;
+
+    // Idempotent when already at target rate
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    audio.dispatchEvent(new Event('play'));
+    assert.equal(rateWrites, writesAfterClaim);
+
+    // Browser resets playbackRate to 1 on src swap before loadedmetadata
+    rate = 1;
+    audio.dispatchEvent(new Event('loadedmetadata'));
+    assert.equal(rate, 1.5);
+    assert.equal(audio.defaultPlaybackRate, 1.5);
+    assert.equal(rateWrites, writesAfterClaim + 1);
+
+    // Browser resets playbackRate to 1 before play
+    rate = 1;
+    audio.dispatchEvent(new Event('play'));
+    assert.equal(rate, 1.5);
+    assert.equal(audio.defaultPlaybackRate, 1.5);
+    assert.equal(rateWrites, writesAfterClaim + 2);
+});
+
+test('ratechange echoes browser-clamped real rate into state and MediaSession.setPositionState', () => {
+    const f = makeSessionFixture({
+        audioOpts: { duration: 240, currentTime: 60, readyState: 1 },
+    });
+    f.session.claimOwner('podcast', { itemId: 'ep-1' });
+    f.session.setPodcastRate(2);
+    f.states.length = 0;
+    f.media.positionCalls.length = 0;
+
+    // Simulate browser clamping playbackRate to 1.6 and firing ratechange
+    f.audio.playbackRate = 1.6;
+    f.audio.dispatchEvent(new Event('ratechange'));
+    assert.equal(f.session.getState().playbackRate, 1.6);
+    assert.equal(f.states.length, 1);
+    assert.equal(f.states[0].playbackRate, 1.6);
+    assert.deepEqual(f.media.positionCalls.at(-1), {
+        duration: 240,
+        playbackRate: 1.6,
+        position: 60,
+    });
+
+    // Unchanged ratechange does not emit
+    f.audio.dispatchEvent(new Event('ratechange'));
+    assert.equal(f.states.length, 1);
+
+    // Invalid rates (0, NaN) are ignored
+    f.audio.playbackRate = 0;
+    f.audio.dispatchEvent(new Event('ratechange'));
+    assert.equal(f.session.getState().playbackRate, 1.6);
+    assert.equal(f.states.length, 1);
+
+    f.audio.playbackRate = NaN;
+    f.audio.dispatchEvent(new Event('ratechange'));
+    assert.equal(f.session.getState().playbackRate, 1.6);
+    assert.equal(f.states.length, 1);
+});
+
+test('seekTo and seekBy work for bgm when streamKind is SEEKABLE_VOD', () => {
+    const f = makeSessionFixture({
+        audioOpts: {
+            duration: 180,
+            currentTime: 20,
+            readyState: 1,
+            seekable: makeSeekable([[0, 180]]),
+        },
+    });
+    f.session.claimOwner('bgm', { itemId: 'rain-loop' });
+    assert.equal(f.session.getState().streamKind, 'SEEKABLE_VOD');
+
+    assert.equal(f.session.seekTo(90), true);
+    assert.equal(f.audio.currentTime, 90);
+    assert.equal(f.media.positionCalls.at(-1)?.position, 90);
+
+    assert.equal(f.session.seekBy(30), true);
+    assert.equal(f.audio.currentTime, 120);
+
+    assert.equal(f.session.seekBy(100), true);
+    assert.equal(f.audio.currentTime, 180);
+
+    assert.equal(f.session.seekBy(-250), true);
+    assert.equal(f.audio.currentTime, 0);
 });

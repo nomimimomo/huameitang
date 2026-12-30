@@ -5,7 +5,7 @@
   "js": "index.js",
   "css": "watch-shell.css",
   "author": "Ame",
-  "version": "0.7",
+  "version": "0.8",
   "i18n": { "zh-cn": "i18n/zh-cn.json", "en": "i18n/en.json" },
   "generate_interceptor": "huameitangGenerateInterceptor",
   "auto_update": true

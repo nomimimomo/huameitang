@@ -11,9 +11,9 @@ test('0.6 manifest, README and new i18n keys stay aligned', () => {
     const readme = read('README.md')
     const zh = JSON.parse(read('i18n/zh-cn.json'))
     const en = JSON.parse(read('i18n/en.json'))
-    assert.equal(manifest.version, '0.7')
+    assert.equal(manifest.version, '0.8')
     assert.equal(manifest.display_name, '话梅糖')
-    assert.match(readme, /当前版本为 \*\*0\.7\*\*/)
+    assert.match(readme, /当前版本为 \*\*0\.8\*\*/)
     assert.match(readme, /## 0\.6 更新说明/)
     const keys = [
         'hmt.formats.title', 'hmt.formats.placeholder', 'hmt.formats.apply',

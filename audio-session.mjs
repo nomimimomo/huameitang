@@ -8,6 +8,8 @@ const PAUSE_REASONS = new Set([
 
 const TIMEUPDATE_THROTTLE_MS = 2500;
 
+export const PODCAST_RATES = Object.freeze([0.75, 1, 1.25, 1.5, 2]);
+
 function getMediaSession(nav) {
     try {
         return nav?.mediaSession ?? null;
@@ -137,9 +139,19 @@ export function createAudioSession({
     doc = globalThis.document,
     nav = globalThis.navigator,
     now = () => Date.now(),
+    initialPodcastRate = 1,
     onStateChange,
     onBookmarkTick,
 } = {}) {
+    if (audio) {
+        try {
+            if ('preservesPitch' in audio) audio.preservesPitch = true;
+            else if ('webkitPreservesPitch' in audio) audio.webkitPreservesPitch = true;
+        } catch {}
+    }
+
+    let podcastRate = PODCAST_RATES.includes(initialPodcastRate) ? initialPodcastRate : 1;
+
     const state = {
         owner: 'none',
         itemId: null,
@@ -150,6 +162,7 @@ export function createAudioSession({
         streamKind: 'NON_SEEKABLE',
         canBookmark: false,
         duration: 0,
+        playbackRate: 1,
     };
 
     let currentYield = null;
@@ -185,6 +198,35 @@ export function createAudioSession({
 
     function syncPositionState() {
         updatePositionState(getMediaSession(nav), audio, state.streamKind);
+    }
+
+    function desiredRate() {
+        return state.owner === 'podcast' ? podcastRate : 1;
+    }
+
+    function applyRate(target) {
+        if (audio) {
+            try { audio.defaultPlaybackRate = target; } catch {}
+            try { if (audio.playbackRate !== target) audio.playbackRate = target; } catch {}
+            state.playbackRate = Number.isFinite(audio.playbackRate) && audio.playbackRate > 0 ? audio.playbackRate : target;
+        } else {
+            state.playbackRate = target;
+        }
+        syncPositionState();
+    }
+
+    function getPodcastRate() {
+        return podcastRate;
+    }
+
+    function setPodcastRate(rate) {
+        if (!PODCAST_RATES.includes(rate)) return false;
+        podcastRate = rate;
+        if (state.owner === 'podcast') {
+            applyRate(rate);
+        }
+        emitState();
+        return true;
     }
 
     function emitBookmark(ended = false) {
@@ -247,6 +289,7 @@ export function createAudioSession({
             state.duration = 0;
         }
 
+        applyRate(desiredRate());
         syncCurrentMediaSession();
         emitState();
         return {
@@ -264,6 +307,7 @@ export function createAudioSession({
         currentYield = null;
         currentMetadata = undefined;
         currentActions = {};
+        applyRate(1);
         syncMediaSession({ mode: 'none', nav });
         emitState();
         return true;
@@ -321,6 +365,8 @@ export function createAudioSession({
 
     function onLoadedMetadata() {
         if (disposed) return;
+        const target = desiredRate();
+        if (audio && audio.playbackRate !== target) applyRate(target);
         refreshCapabilities();
     }
 
@@ -346,12 +392,23 @@ export function createAudioSession({
 
     function onPlay() {
         if (disposed) return;
+        const target = desiredRate();
+        if (audio && audio.playbackRate !== target) applyRate(target);
         if (state.pauseReason !== 'NONE' && state.pauseReason !== 'TTS_DUCK_PAUSE') {
             state.pauseReason = 'NONE';
             state.hasTabClaim = true;
             emitState();
         }
         syncCurrentMediaSession();
+    }
+
+    function onRateChange() {
+        if (disposed || !audio) return;
+        const actual = audio.playbackRate;
+        if (!Number.isFinite(actual) || actual <= 0 || actual === state.playbackRate) return;
+        state.playbackRate = actual;
+        syncPositionState();
+        emitState();
     }
 
     function onTimeUpdate() {
@@ -405,6 +462,7 @@ export function createAudioSession({
         ['pause', onPause],
         ['seeked', onSeeked],
         ['ended', onEnded],
+        ['ratechange', onRateChange],
     ];
 
     if (audio && typeof audio.addEventListener === 'function') {
@@ -449,6 +507,8 @@ export function createAudioSession({
         shouldPreferDuckPause,
         seekBy,
         seekTo,
+        getPodcastRate,
+        setPodcastRate,
         refreshCapabilities,
         emitBookmark,
         dispose,

@@ -8,10 +8,28 @@ const DIRECT_AUDIO_EXT_RE = /\.(?:mp3|m4a|m4b|aac|ogg|oga|opus|wav|flac|webm)$/i
 const RSS_PATH_RE = /\.(?:rss|xml|atom)$/i;
 const RSS_SEG_RE = /(?:^|\/)(?:rss|feed|atom)\/?$/i;
 const WEBPAGE_EXT_RE = /\.(?:html?|xhtml|php|aspx?|jsp|shtml)$/i;
-const PLATFORM_HOSTS = ['podcasts.apple.com', 'xiaoyuzhoufm.com', 'ximalaya.com', 'open.spotify.com'];
+
+export function detectPlatformInfo(hostname) {
+    if (typeof hostname !== 'string') return { platform: null, isShortLink: false };
+    const host = hostname.trim().toLowerCase().replace(/\.+$/, '');
+    if (!host) return { platform: null, isShortLink: false };
+
+    if (host === 'podcasts.apple.com') return { platform: 'apple', isShortLink: false };
+    if (host === 'apple.co') return { platform: 'apple', isShortLink: true };
+    if (host === 'xiaoyuzhoufm.com' || host.endsWith('.xiaoyuzhoufm.com')) {
+        return { platform: 'xiaoyuzhou', isShortLink: false };
+    }
+    if (host === 'xyzfm.link') return { platform: 'xiaoyuzhou', isShortLink: true };
+    if (host === 'ximalaya.com' || host.endsWith('.ximalaya.com')) {
+        return { platform: 'ximalaya', isShortLink: false };
+    }
+    if (host === 'xima.tv') return { platform: 'ximalaya', isShortLink: true };
+    if (host === 'open.spotify.com') return { platform: 'spotify', isShortLink: false };
+    return { platform: null, isShortLink: false };
+}
 
 function isPlatformHost(hostname) {
-    return PLATFORM_HOSTS.some(host => hostname === host || hostname.endsWith('.' + host));
+    return detectPlatformInfo(hostname).platform !== null;
 }
 
 function classifySourceKind(url, hostname) {
@@ -132,6 +150,7 @@ export function validateAudioSourceUrl(raw) {
         return { ok: false, reason: 'PRIVATE_HOST_BLOCKED' };
     }
 
+    const { platform, isShortLink } = detectPlatformInfo(hostname);
     const isHls = /\.m3u8$/i.test(url.pathname);
     const sourceKind = classifySourceKind(url, hostname);
     const { isSignedExpiring, signedReason } = detectSignedExpiringUrl(url);
@@ -144,6 +163,8 @@ export function validateAudioSourceUrl(raw) {
         signedReason,
         isHls,
         sourceKind,
+        platform,
+        isShortLink,
     };
 }
 

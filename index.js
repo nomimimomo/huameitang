@@ -380,7 +380,7 @@ function install(demo){
   }
   async function openDiagnosticDialog(){
    const reportText=await buildDiagnosticReport({
-    ctx:host,win:window,doc:document,extensionVersion:'0.7',hmtMetrics:collectMetrics()
+    ctx:host,win:window,doc:document,extensionVersion:'0.8',hmtMetrics:collectMetrics()
    })
    if(diagDisposed)return
    activeDialog?.remove()

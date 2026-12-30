@@ -2,6 +2,9 @@ const SCHEMA_VERSION = 1;
 const DEFAULT_NAMESPACE = 'hmt:media:v1';
 const EPISODE_MODES = ['direct', 'external'];
 const BGM_MODES = ['list', 'single', 'shuffle'];
+const BGM_KINDS = ['remote', 'local'];
+export const PODCAST_RATES = Object.freeze([0.75, 1, 1.25, 1.5, 2]);
+export const MAX_PLAYLIST_NAME_LENGTH = 40;
 const DEFAULT_EPISODE_TITLE = '未命名单集';
 const DEFAULT_BGM_TITLE = '未命名曲目';
 const MAX_TITLE_LENGTH = 120;
@@ -34,6 +37,11 @@ function isNonEmptyString(value) {
     return typeof value === 'string' && value.trim().length > 0;
 }
 
+function normalizePlaylistName(name) {
+    if (typeof name !== 'string') return '';
+    return name.trim().slice(0, MAX_PLAYLIST_NAME_LENGTH);
+}
+
 function cloneEpisode(ep) {
     return {
         id: ep.id,
@@ -51,9 +59,18 @@ function cloneBgm(item) {
         id: item.id,
         title: item.title,
         url: item.url,
+        kind: item.kind,
+        playlistId: item.playlistId,
         isSignedExpiring: item.isSignedExpiring,
         ephemeral: item.ephemeral,
         createdAt: item.createdAt,
+    };
+}
+
+function clonePlaylist(pl) {
+    return {
+        id: pl.id,
+        name: pl.name,
     };
 }
 
@@ -102,6 +119,8 @@ export function createPodcastBgmStore(options = {}) {
     let bookmarks = Object.create(null);
     let bgm = [];
     let bgmMode = 'list';
+    let podcastRate = 1;
+    let playlists = [];
 
     function generateId(prefix) {
         idCounter += 1;
@@ -179,6 +198,22 @@ export function createPodcastBgmStore(options = {}) {
             }
         }
 
+        const seenPlaylistIds = new Set();
+        if (Array.isArray(data.playlists)) {
+            for (const entry of data.playlists) {
+                if (!isPlainObject(entry) || !isNonEmptyString(entry.id) || !isNonEmptyString(entry.name)) {
+                    continue;
+                }
+                const id = entry.id.trim();
+                if (seenPlaylistIds.has(id)) continue;
+                seenPlaylistIds.add(id);
+                playlists.push({
+                    id,
+                    name: normalizePlaylistName(entry.name),
+                });
+            }
+        }
+
         if (Array.isArray(data.bgm)) {
             const seenBgmIds = new Set();
             for (const entry of data.bgm) {
@@ -186,13 +221,16 @@ export function createPodcastBgmStore(options = {}) {
                     continue;
                 }
                 const id = entry.id.trim();
-                if (entry.isSignedExpiring || entry.ephemeral) continue;
+                if (entry.isSignedExpiring || entry.ephemeral || entry.kind === 'local') continue;
                 if (seenBgmIds.has(id)) continue;
                 seenBgmIds.add(id);
+                const rawPlaylistId = isNonEmptyString(entry.playlistId) ? entry.playlistId.trim() : null;
                 bgm.push({
                     id,
                     title: normalizeTitle(entry.title, DEFAULT_BGM_TITLE),
                     url: entry.url.trim(),
+                    kind: 'remote',
+                    playlistId: rawPlaylistId && seenPlaylistIds.has(rawPlaylistId) ? rawPlaylistId : null,
                     isSignedExpiring: false,
                     ephemeral: false,
                     createdAt: Number.isFinite(entry.createdAt) ? entry.createdAt : now(),
@@ -202,6 +240,10 @@ export function createPodcastBgmStore(options = {}) {
 
         if (BGM_MODES.includes(data.bgmMode)) {
             bgmMode = data.bgmMode;
+        }
+
+        if (PODCAST_RATES.includes(data.podcastRate)) {
+            podcastRate = data.podcastRate;
         }
     }
 
@@ -224,7 +266,7 @@ export function createPodcastBgmStore(options = {}) {
         }
 
         const persistedBgm = bgm
-            .filter(item => !item.ephemeral && !item.isSignedExpiring)
+            .filter(item => !item.ephemeral && !item.isSignedExpiring && item.kind !== 'local')
             .map(cloneBgm);
 
         return {
@@ -233,6 +275,8 @@ export function createPodcastBgmStore(options = {}) {
             bookmarks: persistedBookmarks,
             bgm: persistedBgm,
             bgmMode,
+            podcastRate,
+            playlists: playlists.map(clonePlaylist),
         };
     }
 
@@ -384,23 +428,116 @@ export function createPodcastBgmStore(options = {}) {
         }
     }
 
-    function listBgm() {
-        return bgm.map(cloneBgm);
+    function getPodcastRate() {
+        return podcastRate;
     }
 
-    function addBgm({ id, title, url, isSignedExpiring = false, ephemeral = false } = {}) {
+    function setPodcastRate(rate) {
+        if (!PODCAST_RATES.includes(rate)) {
+            throw new TypeError(`Invalid podcast rate: ${rate}`);
+        }
+        podcastRate = rate;
+        persist();
+        return podcastRate;
+    }
+
+    function normalizePlaylistId(playlistId) {
+        if (!isNonEmptyString(playlistId)) return null;
+        const trimmed = playlistId.trim();
+        return playlists.some(pl => pl.id === trimmed) ? trimmed : null;
+    }
+
+    function listPlaylists() {
+        return playlists.map(clonePlaylist);
+    }
+
+    function createPlaylist(name) {
+        const cleanName = normalizePlaylistName(name);
+        if (!cleanName) return null;
+        const lower = cleanName.toLowerCase();
+        const existing = playlists.find(pl => pl.name.toLowerCase() === lower);
+        if (existing) {
+            return clonePlaylist(existing);
+        }
+        const record = {
+            id: generateId('pl'),
+            name: cleanName,
+        };
+        playlists.push(record);
+        persist();
+        return clonePlaylist(record);
+    }
+
+    function renamePlaylist(id, name) {
+        if (!isNonEmptyString(id)) return false;
+        const target = playlists.find(pl => pl.id === id);
+        if (!target) return false;
+        const cleanName = normalizePlaylistName(name);
+        if (!cleanName) return false;
+        const lower = cleanName.toLowerCase();
+        const conflict = playlists.some(pl => pl.id !== id && pl.name.toLowerCase() === lower);
+        if (conflict) return false;
+        target.name = cleanName;
+        persist();
+        return true;
+    }
+
+    function deletePlaylist(id) {
+        const index = playlists.findIndex(pl => pl.id === id);
+        if (index === -1) return false;
+        playlists.splice(index, 1);
+        for (const item of bgm) {
+            if (item.playlistId === id) {
+                item.playlistId = null;
+            }
+        }
+        persist();
+        return true;
+    }
+
+    function assignBgmPlaylist(bgmId, playlistId) {
+        const track = bgm.find(item => item.id === bgmId);
+        if (!track) return false;
+        let nextPlaylistId = null;
+        if (playlistId !== null) {
+            if (!isNonEmptyString(playlistId)) return false;
+            const trimmed = playlistId.trim();
+            if (!playlists.some(pl => pl.id === trimmed)) return false;
+            nextPlaylistId = trimmed;
+        }
+        track.playlistId = nextPlaylistId;
+        if (!track.ephemeral && track.kind !== 'local') {
+            persist();
+        }
+        return true;
+    }
+
+    function listBgm(playlistId = null) {
+        if (playlistId == null || playlistId === 'all') {
+            return bgm.map(cloneBgm);
+        }
+        return bgm.filter(item => item.playlistId === playlistId).map(cloneBgm);
+    }
+
+    function addBgm({ id, title, url, isSignedExpiring = false, ephemeral = false, kind = 'remote', playlistId = null } = {}) {
         const cleanUrl = normalizeUrl(url);
+        if (!BGM_KINDS.includes(kind)) {
+            throw new TypeError(`Invalid BGM kind: ${kind}`);
+        }
         const signed = Boolean(isSignedExpiring);
-        const isEphemeral = signed || Boolean(ephemeral);
+        const isEphemeral = kind === 'local' || signed || Boolean(ephemeral);
         const cleanId = isNonEmptyString(id) ? id.trim() : generateId('bgm');
         const cleanTitle = normalizeTitle(title, DEFAULT_BGM_TITLE);
+        const cleanPlaylistId = normalizePlaylistId(playlistId);
         const existingIndex = bgm.findIndex(item => item.id === cleanId);
-        const wasPersisted = existingIndex !== -1 && !bgm[existingIndex].ephemeral;
+        const wasPersisted = existingIndex !== -1 && !bgm[existingIndex].ephemeral && bgm[existingIndex].kind !== 'local';
 
         const record = {
             id: cleanId,
             title: cleanTitle,
             url: cleanUrl,
+            kind,
+            playlistId: cleanPlaylistId,
             isSignedExpiring: signed,
             ephemeral: isEphemeral,
             createdAt: existingIndex !== -1 ? bgm[existingIndex].createdAt : now(),
@@ -422,7 +559,7 @@ export function createPodcastBgmStore(options = {}) {
         const index = bgm.findIndex(item => item.id === id);
         if (index === -1) return false;
         const [removed] = bgm.splice(index, 1);
-        if (!removed.ephemeral) {
+        if (!removed.ephemeral && removed.kind !== 'local') {
             persist();
         }
         return true;
@@ -435,10 +572,10 @@ export function createPodcastBgmStore(options = {}) {
         const target = Math.max(0, Math.min(bgm.length - 1, index + delta));
         if (target === index) return false;
 
-        const prevPersistedIds = bgm.filter(item => !item.ephemeral).map(item => item.id);
+        const prevPersistedIds = bgm.filter(item => !item.ephemeral && item.kind !== 'local').map(item => item.id);
         const [moved] = bgm.splice(index, 1);
         bgm.splice(target, 0, moved);
-        const nextPersistedIds = bgm.filter(item => !item.ephemeral).map(item => item.id);
+        const nextPersistedIds = bgm.filter(item => !item.ephemeral && item.kind !== 'local').map(item => item.id);
         const persistedOrderChanged = prevPersistedIds.length !== nextPersistedIds.length
             || prevPersistedIds.some((pid, i) => pid !== nextPersistedIds[i]);
         if (persistedOrderChanged) {
@@ -448,7 +585,7 @@ export function createPodcastBgmStore(options = {}) {
     }
 
     function clearBgm() {
-        const hadPersistedBgm = bgm.some(item => !item.ephemeral);
+        const hadPersistedBgm = bgm.some(item => !item.ephemeral && item.kind !== 'local');
         bgm = [];
         if (hadPersistedBgm) {
             persist();
@@ -468,29 +605,30 @@ export function createPodcastBgmStore(options = {}) {
         return bgmMode;
     }
 
-    function pickNextBgm(currentId, direction = 1, rng = Math.random) {
-        if (bgm.length === 0) return null;
-        if (bgm.length === 1) return cloneBgm(bgm[0]);
+    function pickNextBgm(currentId, direction = 1, rng = Math.random, playlistId = null) {
+        const pool = listBgm(playlistId);
+        if (pool.length === 0) return null;
+        if (pool.length === 1) return pool[0];
 
-        const currentIndex = bgm.findIndex(item => item.id === currentId);
+        const currentIndex = pool.findIndex(item => item.id === currentId);
         if (bgmMode === 'single') {
-            return cloneBgm(currentIndex >= 0 ? bgm[currentIndex] : bgm[0]);
+            return currentIndex >= 0 ? pool[currentIndex] : pool[0];
         }
 
         if (bgmMode === 'shuffle') {
-            const candidates = bgm.filter(item => item.id !== currentId);
+            const candidates = pool.filter(item => item.id !== currentId);
             const raw = Number(rng());
             const r = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 1 - Number.EPSILON) : 0;
             const pickIndex = Math.min(candidates.length - 1, Math.floor(r * candidates.length));
-            return cloneBgm(candidates[pickIndex]);
+            return candidates[pickIndex];
         }
 
         const step = direction >= 0 ? 1 : -1;
         if (currentIndex === -1) {
-            return cloneBgm(step > 0 ? bgm[0] : bgm[bgm.length - 1]);
+            return step > 0 ? pool[0] : pool[pool.length - 1];
         }
-        const nextIndex = (currentIndex + step + bgm.length) % bgm.length;
-        return cloneBgm(bgm[nextIndex]);
+        const nextIndex = (currentIndex + step + pool.length) % pool.length;
+        return pool[nextIndex];
     }
 
     function clearAll() {
@@ -498,6 +636,8 @@ export function createPodcastBgmStore(options = {}) {
         bookmarks = Object.create(null);
         bgm = [];
         bgmMode = 'list';
+        podcastRate = 1;
+        playlists = [];
         if (storage && typeof storage.removeItem === 'function') {
             try {
                 storage.removeItem(namespace);
@@ -520,6 +660,13 @@ export function createPodcastBgmStore(options = {}) {
         getResumePosition,
         clearBookmark,
         clearAllBookmarks,
+        getPodcastRate,
+        setPodcastRate,
+        listPlaylists,
+        createPlaylist,
+        renamePlaylist,
+        deletePlaylist,
+        assignBgmPlaylist,
         listBgm,
         addBgm,
         removeBgm,

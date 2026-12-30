@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    detectPlatformInfo,
     detectSignedExpiringUrl,
     validateAudioSourceUrl,
     probePlaybackSupport,
@@ -259,4 +260,41 @@ test('R1 rejects RSS feeds, webpages, and platform pages while allowing extensio
         fallback: null,
         reason: null,
     });
+});
+
+test('detects podcast platform and short-link metadata and classifies short links as platform pages', () => {
+    const cases = [
+        ['https://podcasts.apple.com/us/podcast/demo/id12345', 'apple', false, 'platform'],
+        ['https://apple.co/3xyzAbC', 'apple', true, 'platform'],
+        ['https://xiaoyuzhoufm.com/episode/abc123', 'xiaoyuzhou', false, 'platform'],
+        ['https://www.xiaoyuzhoufm.com/episode/abc123', 'xiaoyuzhou', false, 'platform'],
+        ['https://xyzfm.link/short123', 'xiaoyuzhou', true, 'platform'],
+        ['https://ximalaya.com/sound/12345', 'ximalaya', false, 'platform'],
+        ['https://m.ximalaya.com/sound/12345', 'ximalaya', false, 'platform'],
+        ['https://xima.tv/short456', 'ximalaya', true, 'platform'],
+        ['https://open.spotify.com/episode/7xyz', 'spotify', false, 'platform'],
+        ['https://cdn.example.com/podcasts/ep01.mp3', null, false, 'direct'],
+    ];
+
+    for (const [raw, platform, isShortLink, sourceKind] of cases) {
+        const info = validateAudioSourceUrl(raw);
+        assert.equal(info.ok, true, raw);
+        assert.equal(info.platform, platform, raw);
+        assert.equal(info.isShortLink, isShortLink, raw);
+        assert.equal(info.sourceKind, sourceKind, raw);
+        assert.deepEqual(detectPlatformInfo(info.hostname), { platform, isShortLink }, raw);
+
+        if (sourceKind === 'platform') {
+            assert.deepEqual(probePlaybackSupport(info, { canPlayType: () => 'probably' }), {
+                playable: false,
+                fallback: 'external',
+                reason: 'PLATFORM_PAGE',
+            }, raw);
+        }
+    }
+
+    assert.deepEqual(detectPlatformInfo('PODCASTS.APPLE.COM.'), { platform: 'apple', isShortLink: false });
+    assert.deepEqual(detectPlatformInfo('notxiaoyuzhoufm.com'), { platform: null, isShortLink: false });
+    assert.deepEqual(detectPlatformInfo('sub.apple.co'), { platform: null, isShortLink: false });
+    assert.deepEqual(detectPlatformInfo(null), { platform: null, isShortLink: false });
 });
