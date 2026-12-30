@@ -1,3 +1,5 @@
+import { parseWithCustomFormats } from './custom-formats.mjs';
+
 // Offsets are half-open UTF-16 ranges in the original mes. Treat text as plain text.
 const clean = value => typeof value === 'string' ? value.trim() : '';
 const key = value => clean(value).normalize('NFKC').toLowerCase();
@@ -174,7 +176,7 @@ function htmlBlocks(raw, take, aliases) {
 }
 
 /** Pure floor parser. Multiple rows in one JSON envelope share its raw range. */
-export function parseMessages({ mes, is_user = false, is_system = false }, { name1, userPersonaName } = {}) {
+export function parseMessages({ mes, is_user = false, is_system = false, name: floorName }, { name1, userPersonaName, customFormats } = {}) {
     if (is_system || typeof mes !== 'string') return [];
     const normalized=/[&\u200b-\u200f\u2060\ufeff]|<(?:think|reasoning)/i.test(mes)
         ? preprocess(mes) : {text:mes};
@@ -236,6 +238,21 @@ export function parseMessages({ mes, is_user = false, is_system = false }, { nam
     htmlBlocks(mes, take, aliases);
     for (const m of mes.matchAll(/^>[ \t]*(?:📱\s*|\[(?:微信|短信|SMS|QQ)\]\s*)([^:：\r\n]+)[:：][ \t]*([^\r\n]+)/gim)) {
         take(m.index, m.index + m[0].length, 'L4', emit => emit(addressed(m[1], m[2])));
+    }
+    if (customFormats) {
+        try {
+            const { messages: customRows } = parseWithCustomFormats(mes, customFormats);
+            for (const row of customRows) {
+                take(row.rawStart, row.rawEnd, 'custom', emit => {
+                    emit({
+                        sender: row.sender || (!is_user ? floorName : ''),
+                        targets: row.targets,
+                        text: row.text,
+                        time: row.time,
+                    });
+                });
+            }
+        } catch { /* Ignore invalid custom format pack at scan time. */ }
     }
     return messages.sort((a, b) => a.rawStart - b.rawStart).map((m, occIndex) => ({ ...m, occIndex }));
 }

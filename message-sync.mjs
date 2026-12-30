@@ -319,7 +319,7 @@ export function createMessageSync(ctx, options = {}) {
             const floor=chat[mesId];
             if(!floor) continue;
             const raw = floor.mes, swipeId = floor.swipe_id ?? 0;
-            const signature=JSON.stringify([swipeId,floor.is_user,floor.is_system,c.name1,c.userPersonaName]);
+            const signature=JSON.stringify([swipeId,floor.is_user,floor.is_system,c.name1,c.userPersonaName,c.customFormats?JSON.stringify(c.customFormats):'']);
             const cached=c.groupId==null && cache.get(mesId);
             if (cached && cached.raw===raw && cached.signature===signature && cached.rows.every(r=>r.chatId===next)) {
                 batches.push({...cached,mesId,floor});

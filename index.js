@@ -13,8 +13,11 @@ import {createWordCountController} from './word-count.mjs'
 import {resolveScopeKey,getActiveGroupAvatars,resolveFloorAvatar,pickProactiveMember,reconcileRenamedAvatar,pruneRemovedMembers} from './group-context.mjs'
 import {createMessageSync,routedMessages} from './message-sync.mjs'
 import {createMail} from './proactive-mail.mjs'
-import {createMailbox} from './storage-idb.mjs'
+import {createMailbox,nativeStore} from './storage-idb.mjs'
 import {richMessage} from './message-parser.mjs'
+import {createSyncBus,bindDbLifecycle} from './sync-bus.mjs'
+import {validateFormatPack} from './custom-formats.mjs'
+import {buildDiagnosticReport} from './diagnostic-report.mjs'
 
 // No host context, preset, summary or model access in this local view.
 function mountSampleTalk(root,deps){
@@ -87,7 +90,7 @@ function install(demo){
   const id=group?c.chatId:c.getCurrentChatId?.()??c.chatId
   // Keep 0.2 single-chat mailbox keys. Never enumerate host getters in groups.
   const scope=group?resolveScopeKey(c):id && JSON.stringify([null,c.characters?.[c.characterId]?.avatar,id])
-  return Object.create(c,{getCurrentChatId:{value:()=>scope||''}})
+  return Object.create(c,{getCurrentChatId:{value:()=>scope||''},customFormats:{value:config.customFormats??null}})
  }
  const member=(c,id)=>c.groupId==null?c.characters?.[c.characterId]:
   getActiveGroupAvatars(c).includes(id)?c.characters?.find(ch=>ch.avatar===id):null
@@ -103,8 +106,15 @@ function install(demo){
   }
   return {name:c.groupId!=null?ch?.avatar:ch?.name||c.name2,avatar}
  }
- let mailbox,probe
+ let mailbox,probe,syncBus,lastErrorCode=null,diagDisposed=false,activeDialog=null
  if(!demo){
+  syncBus=createSyncBus({win:window,doc:document})
+  cleanup.push(()=>{
+   diagDisposed=true
+   activeDialog?.remove()
+   activeDialog=null
+   syncBus.dispose()
+  })
   const warn=text=>globalThis.toastr?.warning(text) ?? console.warn(text)
   if(config.schemaVersion!=null && config.schemaVersion!==1){
    warn(tr('hmt.error.version'))
@@ -115,10 +125,27 @@ function install(demo){
    }
    // AccountStorage.removeItem schedules a server settings write on ST 1.13.4.
    const legacy={getItem:key=>host.accountStorage?.getItem(key)}
-   mailbox=createMailbox({scope:config.mailScope,legacy,warn})
-   const flush=()=>mailbox.flush()
-   window.addEventListener('pagehide',flush)
-   cleanup.push(()=>window.removeEventListener('pagehide',flush))
+   let dbRef
+   const dbLifecycle=bindDbLifecycle({
+    getDb:()=>dbRef?.getDb?.()??null,
+    clearDb:()=>dbRef?.clearDb?.(),
+    bus:syncBus,
+    win:window,
+    onBlockedTimeout:()=>{lastErrorCode='IDB_BLOCKED';warn(tr('hmt.error.dbBlocked'))}
+   })
+   cleanup.push(()=>dbLifecycle.dispose())
+   dbRef=nativeStore('hmt:'+config.mailScope,{lifecycle:dbLifecycle})
+   mailbox=createMailbox({
+    scope:config.mailScope,
+    legacy,
+    warn,
+    db:dbRef,
+    onError:e=>{lastErrorCode=e?.name==='QuotaExceededError'?'QUOTA_EXCEEDED':'IDB_UNAVAILABLE'}
+   })
+   // Flush only on visibilitychange hidden. Never open readwrite IDB transactions inside pagehide.
+   const onHide=()=>{if(document.visibilityState==='hidden')void mailbox.flush()}
+   document.addEventListener('visibilitychange',onHide)
+   cleanup.push(()=>document.removeEventListener('visibilitychange',onHide))
   }
  }
  const sync=demo?null:createMessageSync(live,{mailbox,onError:console.warn,autoYield:()=>config.autoYield!==false})
@@ -166,18 +193,25 @@ function install(demo){
    ctx().saveSettingsDebounced?.()
   }
   audio.addEventListener('volumechange',rememberVolume)
+  const onAudioPlay=()=>{
+   if(!audio.getAttribute('src')?.startsWith('data:audio/wav;'))syncBus.claimAudio(Date.now())
+  }
+  audio.addEventListener('play',onAudioPlay)
+  const offAudio=syncBus.onAudioClaim(()=>{if(!audio.paused)audio.pause()})
   cleanup.push(()=>{
    audio.removeEventListener('volumechange',rememberVolume)
+   audio.removeEventListener('play',onAudioPlay)
+   offAudio()
    duck.restoreNow()
    duck.dispose()
   })
-  for(const key of ['duck','shortcut']){
-   const option=el('label',tr('hmt.settings.'+key)),box=el('input')
+  for(const flag of ['duck','shortcut']){
+   const option=el('label',tr('hmt.settings.'+flag)),box=el('input')
    box.type='checkbox'
-   box.checked=config[key]!==false
+   box.checked=config[flag]!==false
    box.onchange=()=>{
-    config[key]=box.checked
-    if(key==='duck'&&!box.checked)duck.restoreNow()
+    config[flag]=box.checked
+    if(flag==='duck'&&!box.checked)duck.restoreNow()
     ctx().saveSettingsDebounced?.()
    }
    option.prepend(box)
@@ -257,13 +291,14 @@ function install(demo){
      if(!result.snapshot){note.textContent=tr('hmt.backup.missing');return}
      await mailbox.snapshot(result.snapshot)
      await sync.reload()
+     syncBus.markDirty('backup',live().getCurrentChatId()||'all',result.snapshot.revision??Date.now())
      note.textContent=tr(result.written?'hmt.backup.saved':'hmt.backup.restored',result.snapshot.payload.letters.length)
      if(!upload)globalThis.toastr?.success(note.textContent)
     }
     try{
-     if(navigator.locks)await navigator.locks.request('hmt:backup',work)
-     else await work()
+     await syncBus.withSafeLease('hmt:backup',work,{ifAvailable:false})
     }catch{
+     lastErrorCode='BACKUP_FAILED'
      note.textContent=tr('hmt.error.backup')
      globalThis.toastr?.warning(note.textContent)
     }finally{busy=save.disabled=restore.disabled=false}
@@ -274,6 +309,106 @@ function install(demo){
     if(count&&!disposed&&!busy)toast=globalThis.toastr?.info(tr('hmt.backup.available',count),'话梅糖',{onclick:()=>run(false)})
    }
   }
+ }
+ if(!demo){
+  const formatBox=el('details'),formatSummary=el('summary',tr('hmt.formats.title'))
+  const formatArea=el('textarea'),formatActions=el('div'),formatNote=el('small')
+  formatBox.className='hmt-options'
+  formatArea.rows=4
+  formatArea.placeholder=tr('hmt.formats.placeholder')
+  formatArea.setAttribute('aria-label',tr('hmt.formats.title'))
+  if(config.customFormats)formatArea.value=JSON.stringify(config.customFormats,null,2)
+  formatActions.className='hmt-inline-actions'
+  formatNote.setAttribute('role','status')
+  const applyFormat=button(tr('hmt.formats.apply'),()=>{
+   try{
+    const pack=validateFormatPack(JSON.parse(formatArea.value))
+    config.customFormats=pack
+    ctx().saveSettingsDebounced?.()
+    sync?.refresh().catch(console.warn)
+    formatNote.textContent=tr('hmt.formats.saved',pack.rules.length)
+   }catch{
+    formatNote.textContent=tr('hmt.formats.invalid')
+   }
+  })
+  const clearFormat=button(tr('hmt.formats.clear'),()=>{
+   delete config.customFormats
+   formatArea.value=''
+   ctx().saveSettingsDebounced?.()
+   sync?.refresh().catch(console.warn)
+   formatNote.textContent=tr('hmt.formats.cleared')
+  })
+  formatActions.append(applyFormat,clearFormat)
+  formatBox.append(formatSummary,formatArea,formatActions,formatNote)
+  settings.append(formatBox)
+
+  const collectMetrics=()=>{
+   const convs=sync?sync.getConversations():[]
+   const messageCount=convs.reduce((n,g)=>n+(sync?.getMessages(g.convId).length||0),0)
+   const pinnedCount=Object.values(config.thread_meta||{}).filter(m=>m?.pinned).length
+   const out={
+    messageCount,
+    conversationCount:convs.length,
+    unreadCount:sync?sync.getUnreadCount():0,
+    pinnedCount,
+    storageMode:mailbox?'indexedDB':'memory',
+    syncMode:syncBus?.mode??'disabled',
+   }
+   if(lastErrorCode)out.lastErrorCode=lastErrorCode
+   return out
+  }
+  async function openDiagnosticDialog(){
+   const reportText=await buildDiagnosticReport({
+    ctx:host,win:window,doc:document,extensionVersion:'0.6',hmtMetrics:collectMetrics()
+   })
+   if(diagDisposed)return
+   activeDialog?.remove()
+   const dialog=el('dialog')
+   dialog.className='hmt-dialog'
+   const title=el('strong',tr('hmt.diag.title'))
+   const pre=el('pre',reportText)
+   const status=el('small')
+   status.setAttribute('role','status')
+   const actions=el('div')
+   actions.className='hmt-inline-actions'
+   const copy=button(tr('hmt.diag.copy'),async()=>{
+    try{
+     if(navigator.clipboard?.writeText){
+      await navigator.clipboard.writeText(reportText)
+     }else{
+      const temp=el('textarea')
+      temp.value=reportText
+      temp.readOnly=true
+      temp.style.cssText='position:fixed;opacity:0;pointer-events:none'
+      dialog.append(temp)
+      temp.select()
+      const ok=document.execCommand('copy')
+      temp.remove()
+      if(!ok)throw Error('copy failed')
+     }
+     status.textContent=tr('hmt.diag.copied')
+    }catch{
+     status.textContent=tr('hmt.diag.copyFailed')
+    }
+   })
+   const dismiss=button(tr('hmt.nav.close'),()=>{
+    if(dialog.open&&typeof dialog.close==='function')dialog.close()
+    else dialog.remove()
+   })
+   actions.append(copy,dismiss)
+   dialog.append(title,pre,actions,status)
+   dialog.addEventListener('close',()=>{
+    dialog.remove()
+    if(activeDialog===dialog)activeDialog=null
+   })
+   document.body.append(dialog)
+   activeDialog=dialog
+   if(typeof dialog.showModal==='function')dialog.showModal()
+   else dialog.setAttribute('open','')
+  }
+  settings.append(button(tr('hmt.diag.open'),()=>void openDiagnosticDialog()))
+  if(typeof host.registerDebugFunction==='function')
+   host.registerDebugFunction('huameitang-diagnostic',tr('hmt.diag.title'),tr('hmt.diag.desc'),()=>{if(!diagDisposed)void openDiagnosticDialog()})
  }
  settings.append(button(demo?tr('hmt.settings.exitDemo'):tr('hmt.settings.demo'),changeMode))
  function options(id){
@@ -293,7 +428,7 @@ function install(demo){
   getToggleShortcut:()=>config.shortcut===false?false:'Alt+Shift+P',
   threadKey:id=>JSON.stringify([live().getCurrentChatId(),id]),
   threadMeta:config.thread_meta??={},
-  saveThreads:()=>ctx().saveSettingsDebounced?.(),
+  saveThreads:()=>{ctx().saveSettingsDebounced?.();syncBus?.markDirty('pin',live().getCurrentChatId()||'all',Date.now())},
   showMoreMessages:async delta=>(await import('/script.js')).showMoreMessages(delta),
   async send(key,text,id){
    if(!sync||!id||!live().getCurrentChatId())return false
@@ -332,6 +467,19 @@ function install(demo){
   listen('GROUP_UPDATED',()=>reconcile())
   listen('CHARACTER_RENAMED_IN_PAST_CHAT',(...args)=>reconcile(...args.slice(-2)))
   sync.mount().then(()=>probe?.()).catch(()=>console.warn('话梅糖：无法检查本地或远端信箱'))
+  if(syncBus){
+   cleanup.push(sync.subscribe(event=>{
+    if(['read','outgoing','proactive'].includes(event.type)&&event.chatId)
+     syncBus.markDirty('read',event.chatId,Date.now())
+   }))
+   cleanup.push(syncBus.onDirty((scopes,entries)=>{
+    const currentChat=live().getCurrentChatId()
+    if(scopes.includes('backup')||entries.some(e=>e.scope==='read'&&e.key===currentChat))
+     sync.reload().catch(console.warn)
+    else if(scopes.includes('pin'))
+     sync.refresh().catch(console.warn)
+   }))
+  }
   listen('CHARACTER_MESSAGE_RENDERED',(i,type)=>{
    const c=live(),floor=c.chat[i]
    if(!floor||type!=='normal'||!c.getCurrentChatId())return

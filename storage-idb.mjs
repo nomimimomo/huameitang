@@ -65,22 +65,26 @@ export function applyLetters(data,letters,deletedIds) {
     }
 }
 
-export function nativeStore(name) {
-    let opening;
+export function nativeStore(name, { lifecycle } = {}) {
+    let opening, currentDb = null;
     function open() {
         return opening ??= new Promise((resolve,reject)=>{
             const req = indexedDB.open(name,1);
             req.onupgradeneeded = ()=> {
                 for (const key of ['mail','backup','cache']) req.result.createObjectStore(key);
             };
-            req.onerror = ()=>reject(req.error);
-            req.onblocked = ()=>reject(Error('数据库被占用'));
-            req.onsuccess = ()=>{
-                const db = req.result;
-                db.onversionchange = ()=>{ db.close(); opening = null; };
-                resolve(db);
+            req.onerror = ()=>{ lifecycle?.cancelBlocked?.(); reject(req.error); };
+            req.onblocked = ()=>{
+                if (lifecycle) lifecycle.handleBlocked(1);
+                else reject(Error('数据库被占用'));
             };
-        }).catch(e=>{ opening=null; throw e; });
+            req.onsuccess = ()=>{
+                currentDb = req.result;
+                if (lifecycle) lifecycle.attachDb(currentDb);
+                else currentDb.onversionchange = ()=>{ currentDb.close(); currentDb = null; opening = null; };
+                resolve(currentDb);
+            };
+        }).catch(e=>{ currentDb = null; opening = null; throw e; });
     }
     async function run(table,key,update) {
         const db = await open();
@@ -147,14 +151,16 @@ export function nativeStore(name) {
             };
         });
     };
+    run.getDb = () => currentDb;
+    run.clearDb = () => { currentDb = null; opening = null; };
     return run;
 }
 
-export function createMailbox({scope,legacy,warn,db=nativeStore('hmt:'+scope),mirror,delay=2500}) {
+export function createMailbox({scope,legacy,warn,db=nativeStore('hmt:'+scope),mirror,delay=2500,onError}) {
     const pending=new Map(), locked=new Set(), queues=new Map();
     const key=id=>'hmt:mail:'+scope+':'+id;
     const local=()=>mirror ?? globalThis.localStorage;
-    const report=e=>warn?.('手机存储异常，已保留可用副本。请勿清理站点数据。'+e.name);
+    const report=e=>{ onError?.(e); warn?.('手机存储异常，已保留可用副本。请勿清理站点数据。'+e.name); };
     async function persist(id,value,backup) {
         if (locked.has(id)) return;
         if (backup) await db('backup',id,old=>old ?? structuredClone(backup));
