@@ -9,12 +9,12 @@ const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8'
 
 test('0.7 manifest, README and new media i18n keys stay aligned', () => {
     const manifest = JSON.parse(read('manifest.json'))
-    const readme = read('README.md')
+    const readme = read('README_zh.md')
     const zh = JSON.parse(read('i18n/zh-cn.json'))
     const en = JSON.parse(read('i18n/en.json'))
-    assert.equal(manifest.version, '0.8')
+    assert.equal(manifest.version, '1.0')
     assert.equal(manifest.display_name, '话梅糖')
-    assert.match(readme, /当前版本为 \*\*0\.8\*\*/)
+    assert.match(readme, /当前版本为 \*\*1\.0\*\*/)
     assert.match(readme, /## 0\.7 更新说明/)
     const keys = Object.keys(zh).filter(k => k.startsWith('hmt.media.'))
     assert.equal(keys.length, 60)

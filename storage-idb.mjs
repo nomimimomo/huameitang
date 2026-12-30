@@ -1,5 +1,7 @@
 // Only the scan cache is disposable. The mailbox and migration backup never expire.
 const schemaVersion = 1;
+// Safari counts non-Latin-1 strings at 2 bytes/char against a 5 MiB storage cap.
+const MIRROR_MAX_CHARS = 262144;
 function check(v) {
     if (v && ((!Number.isInteger(v.schemaVersion ?? 1) || (v.schemaVersion ?? 1) !== 1)
         || !Array.isArray(v.local) || !Array.isArray(v.read))) throw Error('未知会话格式，已禁止覆盖');
@@ -161,6 +163,15 @@ export function createMailbox({scope,legacy,warn,db=nativeStore('hmt:'+scope),mi
     const key=id=>'hmt:mail:'+scope+':'+id;
     const local=()=>mirror ?? globalThis.localStorage;
     const report=e=>{ onError?.(e); warn?.('手机存储异常，已保留可用副本。请勿清理站点数据。'+e.name); };
+    function writeMirror(store,id,payload) {
+        const serialized=JSON.stringify(payload);
+        if (serialized.length<=MIRROR_MAX_CHARS) {
+            store.setItem(key(id),serialized);
+            return;
+        }
+        const metaOnly=JSON.stringify({schemaVersion,local:[],read:Array.isArray(payload?.read)?payload.read:[]});
+        if (metaOnly.length<=MIRROR_MAX_CHARS) store.setItem(key(id),metaOnly);
+    }
     async function persist(id,value,backup) {
         if (locked.has(id)) return;
         if (backup) await db('backup',id,old=>old ?? structuredClone(backup));
@@ -243,8 +254,8 @@ export function createMailbox({scope,legacy,warn,db=nativeStore('hmt:'+scope),mi
             try {
                 const store=local(), prior=check(JSON.parse(store.getItem(key(id)) ?? 'null'));
                 const merged=mergeMail(prior,snapshot);
-                store.setItem(key(id),JSON.stringify({...merged,read:snapshot.read}));
-            } catch(e) { warn?.('手机备份不可写，请保持页面开启。'+e.name); }
+                writeMirror(store,id,{...merged,read:snapshot.read});
+            } catch(e) { onError?.(e); warn?.('手机备份不可写，请保持页面开启。'+e.name); }
         }
         pending.set(id,{value:snapshot,rows,timer:setTimeout(()=>flush(id),delay)});
     }
@@ -255,7 +266,7 @@ export function createMailbox({scope,legacy,warn,db=nativeStore('hmt:'+scope),mi
         const data=await db.snapshot(incoming);
         if(!incoming) return data;
         for(const [id,value] of data) {
-            try { local().setItem(key(id),JSON.stringify(value)); } catch(e) { report(e); }
+            try { writeMirror(local(),id,value); } catch(e) { report(e); }
         }
     }
     return {load,save,flush:flushAll,snapshot};

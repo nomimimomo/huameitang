@@ -1,120 +1,41 @@
-# 话梅糖
+# Huameitang (话梅糖)
 
-话梅糖是 SillyTavern 里的小手机。平时它收在屏幕角落，显示角色头像和时间。正文里出现发给你的消息时，表盘会显示来信，点一下就能进入对应会话。想继续看剧情，收起手机就好。
+[简体中文](README_zh.md)
 
-当前版本为 **0.8**，已完成播客搜索、三大平台与短链识别、播客倍速、本机音频多选导入与场景歌单合龙；待在具备 Node 的环境统一补跑全量单测与空白 SillyTavern 1.13.4 回归。
+A lightweight companion watch-and-phone extension for SillyTavern (minimum client `1.13.4`, compatible with `1.20.1+`). Collapsed, it sits in the corner as a watch face showing playback status or the active character avatar and time, popping up incoming message previews without stealing `#send_textarea` focus or pausing audio.
 
-每次更新版本号增加 0.1，只保留一位小数，不加后缀。例如 0.2 → 0.3 → 0.4，0.9 之后为 1.0。
+Current version: **1.0**.
 
-## 第一次使用
+## Installation
 
-1. 在酒馆的扩展管理中选择安装扩展，粘贴仓库地址 `https://github.com/nomimimomo/huameitang`，安装后刷新页面。
-2. 打开一个角色聊天，点击角落的表盘进入「此刻」。已有来信可以直接查看，无需配置模型。
-3. 想回复消息或使用创作功能，先在酒馆连接管理器保存连接，再到小手机「设置」里选择。手机来信和「聊角色」共用一个连接，「一起听」和「AU 创作」各自选择。
+Install through SillyTavern (**do not manually unpack a ZIP**):
 
-## 收消息，还是聊剧情？
+1. Open **Extensions → Install extension**.
+2. Paste `https://github.com/nomimimomo/huameitang` and install.
+3. Refresh SillyTavern and open a character or group chat.
 
-**「此刻 → 消息」里，你在和角色说话。** 话梅糖从正文中识别带有发件人和收件信息的消息，按会话整理。私聊在顶栏显示对方姓名，群聊在气泡里保留发言人。遇到无法确认收件人的格式，请以正文为准。
+## Key Features
 
-只想接收正文已有的消息，可以一直关闭「角色主动来信」。开启后，插件会按设置的楼层间隔尝试生成额外来信，默认间隔为 5 楼。这个间隔不影响正文消息的接收。
+- **Watch Face & Adaptive UI**: Theme-adaptive colors from `--SmartTheme*` with a 4.5:1 contrast guard, 24/16/8/4px spacing, mobile gesture sheets (half/full/collapsed) and 16px edge snapping, bilingual `zh-CN` / `en` interface, `prefers-reduced-motion` support, and safe-area insets.
+- **Non-Destructive Message Sync**: Automatically parses incoming character messages with recipient whitelisting and group chat isolation (`original_avatar` + `groupId`), never writing to `chat[i].mes` or `chat[i].extra`. Includes auto-yield for third-party phone/iframe extensions (including JS-Slash-Runner v4.13.2 `.TH-streaming`), expanded community exclusion tags, and optional zero-ReDoS declarative custom format packs.
+- **Storage & Multi-Tab Coordination**: Native IndexedDB storage with capped lightweight `localStorage` mirror, optional manual `/api/files` server snapshot backup, `BroadcastChannel` + `storage` fallback bus (`hmt_sync_v1`), audio mutual exclusion across tabs, and safe `visibilitychange` flushing (no `readwrite` IDB transactions in `pagehide`).
+- **Independent Character Chat & AU Worldbooks**: Streaming responses with isolated stop controls via `ConnectionManagerRequestService` (never switches your main connection), plus safe 39-field AU worldbook drafting (`constant` / `vectorized` mutual exclusion).
+- **Single-`<audio>` Listen Together / Podcast / BGM**:
+  - **Listen Together**: Same-origin Rainday music integration with optional character song reactions.
+  - **Podcast**: Public Apple iTunes Search & Lookup (no key, no RSS fetching, rate-limited with session cache), HTTPS direct-link validation (private/`::ffff:`/credentials blocked, signed URLs session-only), platform & short-link safe external open (Apple Podcasts, Xiaoyuzhou, Ximalaya, Spotify), `0.75–2x` playback speed with pitch preservation, VOD capability probing, and event-driven resume bookmarks.
+  - **BGM**: Multi-file local audio import (pure extension `accept`, isolated session-only `mintedBlobUrls` registry), scene playlists, loop/single/shuffle modes, and progress seeking.
+- **Reading Helpers & Diagnostics**: `#tts_audio` audio ducking (pause-and-resume for podcasts and read-only volumes), offline message search/highlight/pin/Markdown export, desktop `Alt+Shift+P` + `Esc` arbitration with CJK IME send guard, and a redacted diagnostic report dialog.
 
-**「此刻 → 聊角色」里，你在和模型讨论剧情。** 可以问“他为什么没上车？”，也可以展开「本次资料与讨论设置」，选择预设中的静态文本或可核验的「今日说法」摘要。讨论不会写入剧情正文。切换聊天会清空当前讨论。
+## Privacy & Network Disclosure
 
-## 其他入口
+This extension sends no telemetry and makes no external requests on startup. When explicitly enabled or triggered by the user: (1) optional AI features send chat context to your configured LLM provider via SillyTavern; (2) optional podcast search sends query terms to the public Apple iTunes Search API; (3) optional server backup stores/deletes snapshots in your SillyTavern user directory via `/api/files` (otherwise data stays in browser IndexedDB).
 
-| 入口 | 可以做什么 |
-| --- | --- |
-| 一起听 | 搜歌、查看歌单、播放音乐。收起手机或切换页面时继续播放。开启一起听后，角色可以点歌、短评，明确不喜欢时可尝试切歌。需要同源 Rainday 音乐服务。 |
-| 创作 | 选择角色、人设和世界书资料，生成三个架空世界构想。选一个展开，预览后可新建独立世界书。 |
-| 此刻 → 管理 | 选择酒馆已有的正则和楼层，预览匹配效果。含宏的内容可能暂停预览，以免影响当前聊天。 |
-| 设置 → 本地示例 | 用合成音频和固定回答体验听歌与讨论。切换模式会停止播放并清空未保存的页面内容。 |
+iOS Safari note: non-PWA browser tabs inactive for 7 days may have browser storage cleared by ITP. Enable server backup or add SillyTavern to your Home Screen for durability.
 
-## 哪些内容会发给模型？
+## License
 
-- **手机回复与主动来信**会使用角色简介、近期正文和手机消息。主动来信默认关闭，开启后可能自动产生模型费用。
-- **聊角色**会发送角色设定、所选参考资料及最近 8 轮讨论。取消勾选摘要后，旧回答仍可能提到它。需要移除这部分上下文时，请清空讨论。
-- **一起听**会使用简短角色设定、歌名、歌手和近期偏好。模型不接收音频。
-- **AU 创作**会发送角色与用户人设、勾选的世界书内容和你的创作要求。
+Licensed under the [GNU AGPLv3](LICENSE).
 
-## 0.8 更新说明
+## Issues & Feedback
 
-- **播客公开搜索（E1）**：播客页支持提交式关键词搜索（直连免 Key/CORS 的 Apple iTunes Search & Lookup API，限流 ≤ 15 次/分钟、指数退避与 24h 会话缓存，不发角色与聊天资料，不抓 RSS）。支持节目展开选集与直链一键试播/添加；离线或限流仍可手动添加直链。
-- **平台与短链识别（E2）**：识别 Apple Podcasts（含 `apple.co`）、小宇宙（含 `xyzfm.link`）、喜马拉雅（含 `xima.tv`）与 Spotify，统一展示带完整主机名的 `noopener noreferrer` 安全外链；不做 `embed` 内嵌强控或私有接口抓取。
-- **播客倍速（E3）**：支持 `0.75 / 1 / 1.25 / 1.5 / 2x` 切换，双写 `defaultPlaybackRate` / `playbackRate` 并在 `loadedmetadata` / `playing` 幂等重设、兜底 `webkitPreservesPitch`；切去 BGM 或网易云自动归 `1x`，回到播客恢复偏好。
-- **本机音频多选导入（E4）**：BGM 页支持多选导入本机音频（纯扩展名 `accept` 规避 iOS 选择器灰显）。私有 `mintedBlobUrls` 注册表与 `https:` 白名单物理隔离，仅本次会话有效不写入持久化，并在移除/清空/销毁/`pagehide`（非 BFCache）时释放。
-- **场景歌单与进度条（E5）**：支持自定义歌单（如「雨夜」「日常」）及曲目分类，浏览其他歌单不打断播放，循环/随机模式仅作用于正在播放的歌单；新增 BGM 进度条与时间显示。
-
-## 0.7 更新说明
-
-- **播客与 BGM 单路互停 MVP**：「一起听」页新增 `网易云 / 播客 / BGM` 切换，复用唯一 `<audio>` 宿主互斥播放（不做双路混音，规避 iOS `.volume` 只读与 Web Audio CORS 静音）。仅支持无凭据公网 HTTPS 直链（拦截私网与 `::ffff:`），临时签名链接仅驻内存不写永久书签；桌面不支持原生 HLS 的 `.m3u8` 提供 `noopener noreferrer` + `no-referrer` 安全外链。
-- **能力探测、断点续听与 MediaSession 互斥**：基于 `loadedmetadata` 区分可拖动 VOD、不可定位流与直播流；仅 VOD 支持 `-15s/+30s`、进度条与事件驱动续听书签（播超 5 秒保存、距结尾不足 15 秒或播完清除、续听回退 3 秒）。播客模式清空 `prev/next` 仅留 `seek*`，音乐模式清空 `seek*` 仅留 `prev/next`。播客朗读闪避全平台统一「暂停 → 续播」，并与多标签 `AUDIO_CLAIM` 防抢播。
-- **ST 1.20.2 与社区生态加固**：补齐酒馆助手 v4.13.2 `.TH-streaming` / `.mes_streaming` / `.mes_text.hidden!` / `[data-iframe-wrapper]` 同级退让；移动端列表补 `touch-action: pan-y;` 与 `100vh/100dvh` 双写，展开面板升至 `z-index: 5000`（收起表盘保持 `2500`）；扩充 `<thought>` / `<Status_block>` / `<UpdateVariable>` / `<ztl>` / `<小剧场>` 等硬排除标签；世界书 39 字段补 `constant`/`vectorized` 互斥；请求错误兼容 `Error` 与原始 JSON 双形态。
-
-## 0.6 更新说明
-
-- **多标签协调与音频互斥**：新增 `hmt_sync_v1` 双模同步总线（`BroadcastChannel` 优先、`storage` 降级），异页播放时自动静默暂停旧页音乐；已读、置顶与备份完成仅广播轻量元数据并在页面恢复可见后防抖重读。`pagehide` 不再发起 IndexedDB `readwrite` 事务（刷盘迁移至 `visibilitychange: hidden`），并补齐 `onversionchange` / `onblocked` 关闭协商与安全租约降级。
-- **声明式自定义消息格式**：「设置 → 自定义消息格式」支持粘贴纯声明式 JSON 规则包（`xml_tag` / `line_prefix` / `delimited_block`），严格单遍线性扫描并禁止正则、脚本与原型链危险键；提取结果复用现有 `<think>`/`<status>` 屏蔽区、去重与收件人白名单。
-- **一键脱敏诊断报告**：「设置 → 生成脱敏诊断报告」及 ST 调试菜单均支持弹窗明文预览与一键复制。报告严格采用白名单构造并执行 URL / API Key / 路径 / IP / Cookie-Auth 五类脱敏，不含聊天正文、角色密名或任何密钥。
-
-## 0.5 更新说明
-
-- 「设置 → 角色朗读时压低音乐」默认开启。酒馆通过 #tts_audio 朗读时降低音乐音量，结束后恢复。音量只读时改为暂停和续播。System TTS 使用系统语音合成，无法监听。
-- 「此刻 → 消息」可离线搜索当前聊天已收录的消息，多个词用空格分隔。点结果定位消息，点「正文」回到原楼层。会话菜单可置顶或导出 Markdown。
-- 桌面默认 Alt+Shift+P 展开或收起，Esc 逐层返回。回复和聊角色支持 Enter 发送、Shift+Enter 换行，输入法选词时防误发。移动端回车换行，点按钮发送。
-
-## 0.4 更新说明
-
-- 聊角色和 AU 支持流式显示。点「停止生成」可保留已显示的文字，不会停止酒馆正文生成。AU 未完成的 JSON 不能直接建书。
-- 手机上拖动顶部把手可切换半屏、全屏和收起。消息和聊角色列表滚到顶部才能下拉收起。拖动手表松手后会吸附到屏幕边缘，预留至少 16px。
-- 面板按黑白两种极端壁纸校验文字对比度，最低 4.5:1。表盘、导航和设置支持简体中文和英文。
-- AU 下载和新建共用 ST 1.13.4 与 1.20.1 均可读的 39 个字段，位置限 0–6。条目默认不常驻，以 AU 专属关键词触发，导入后请先核对。
-
-- 设置里可手动备份和合并恢复本账号的手机来往信件，包含正文、收发双方、会话标识和已读状态。正文楼层仍由酒馆保存。空库仅检查备份。请确认信件不含隐私或密钥，多台设备请依次操作。服务端没有跨设备条件写入，同时备份仍可能互相覆盖。
-- 动态字数默认关闭。开启后按用户输入字数乘倍率提示模型，空输入下限为 0 时跳过。重 R 和滑动取最近用户输入，续写不注入。宏为 {{hmt_target_words}}。
-- 原生群聊按群与聊天隔离，私信须用原始头像文件名标明发件人。主动来信只选活跃成员，一起听可手选锁定成员。
-
-回归测试使用虚构聊天、模拟模型和测试音轨。第三方角色卡的特殊消息格式、真实音乐服务和手机输入法仍需实际使用验证。反馈问题时，请附上插件版本、酒馆版本、屏幕尺寸和复现步骤。涉及聊天内容时请先脱敏，不要提供密钥。
-
-## 附录：零正则自定义消息格式示例
-
-以下声明式规则包可直接粘贴到「设置 → 自定义消息格式」（仅使用线性扫描，不含任何正则或脚本，可直接按需修改标签名与分隔符）：
-
-```json
-{
-  "schemaVersion": 1,
-  "rules": [
-    {
-      "mode": "xml_tag",
-      "tagName": "wxmsg",
-      "fields": {
-        "sender": { "source": "attr", "name": "from" },
-        "recipient": { "source": "attr", "name": "to" },
-        "timestamp": { "source": "attr", "name": "time" },
-        "body": { "source": "innerText" }
-      }
-    },
-    {
-      "mode": "line_prefix",
-      "linePrefix": "【私信】",
-      "fieldSeparator": "：",
-      "fields": {
-        "sender": { "source": "column", "index": 0 },
-        "body": { "source": "column", "index": 1 },
-        "recipient": { "source": "literal", "value": "我" }
-      }
-    },
-    {
-      "mode": "delimited_block",
-      "openDelimiter": "===新消息===",
-      "closeDelimiter": "===END===",
-      "kvSeparator": "：",
-      "fields": {
-        "sender": { "source": "kvKey", "key": "发信人" },
-        "recipient": { "source": "kvKey", "key": "收信人" },
-        "timestamp": { "source": "kvKey", "key": "时间" },
-        "body": { "source": "kvKey", "key": "内容" }
-      }
-    }
-  ]
-}
-```
+Report bugs or suggestions at [GitHub Issues](https://github.com/nomimimomo/huameitang/issues). Please include the extension version, SillyTavern version, screen size, and reproduction steps (or a redacted diagnostic report). Do not post API keys or private chat content.

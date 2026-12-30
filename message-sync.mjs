@@ -211,7 +211,7 @@ export function createMessageSync(ctx, options = {}) {
     let active = false, scanGen = 0, id, floors = [], ready;
     const current = () => active && id && id === chatId(context()) ? states.get(id) : undefined;
     const {mailbox}=options;
-    let observer, observed, visible, cache, loading, epoch=0;
+    let observer, observed, visible, cache, loading, epoch=0, minObservedMesId=Infinity;
     const painted=new WeakMap();
     async function load(key,generation) {
         if (states.has(key)) return states.get(key);
@@ -239,8 +239,10 @@ export function createMessageSync(ctx, options = {}) {
         observer=null;
         observed=new WeakSet();
         visible=new Set();
+        minObservedMesId=Infinity;
     }
-    function observe(root) {
+    function observe(root, incremental=false) {
+        if(!root) return;
         if(!observer) {
             const instance=new IntersectionObserver(entries=>{
                 if(instance!==observer || !current()) return;
@@ -253,8 +255,21 @@ export function createMessageSync(ctx, options = {}) {
             },{root,rootMargin:'400px 0px'});
             observer=instance;
         }
+        // Prune detached nodes recreated by redisplayChat to avoid stale references.
+        for(const node of [...visible]) {
+            if(!root.contains?.(node)) {
+                visible.delete(node);
+                observer.unobserve?.(node);
+            }
+        }
         for(const node of root.querySelectorAll(':scope > .mes[mesid]')) {
-            if (!observed.has(node)) { observed.add(node); observer.observe(node); }
+            const mesId=Number(node.getAttribute?.('mesid'));
+            if(incremental && Number.isFinite(mesId) && mesId>=minObservedMesId && observed.has(node)) continue;
+            if (!observed.has(node)) {
+                observed.add(node);
+                observer.observe(node);
+                if(Number.isFinite(mesId) && mesId<minObservedMesId) minObservedMesId=mesId;
+            }
         }
     }
     function all() {
@@ -273,7 +288,10 @@ export function createMessageSync(ctx, options = {}) {
     async function scan(type, index) {
         if (!active) return;
         if(type==='MORE_MESSAGES_LOADED' && observer && current()) {
-            observe(doc.querySelector('#chat'));
+            // Defer incremental observation so ST's serial eventSource.emit is never blocked.
+            await frame();
+            if(!active || !observer || !current()) return;
+            observe(doc?.querySelector('#chat'), true);
             return;
         }
         const token = ++scanGen, c = context(), next = chatId(c);

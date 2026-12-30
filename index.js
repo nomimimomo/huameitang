@@ -109,6 +109,7 @@ function install(demo){
  }
  let mailbox,probe,syncBus,lastErrorCode=null,diagDisposed=false,activeDialog=null
  if(!demo){
+  navigator.storage?.persist?.().catch(()=>{})
   syncBus=createSyncBus({win:window,doc:document})
   cleanup.push(()=>{
    diagDisposed=true
@@ -379,8 +380,9 @@ function install(demo){
    return out
   }
   async function openDiagnosticDialog(){
+   const opener=document.activeElement
    const reportText=await buildDiagnosticReport({
-    ctx:host,win:window,doc:document,extensionVersion:'0.8',hmtMetrics:collectMetrics()
+    ctx:host,win:window,doc:document,extensionVersion:'1.0',hmtMetrics:collectMetrics()
    })
    if(diagDisposed)return
    activeDialog?.remove()
@@ -418,9 +420,19 @@ function install(demo){
    })
    actions.append(copy,dismiss)
    dialog.append(title,pre,actions,status)
+   dialog.addEventListener('keydown',e=>{
+    if(e.key==='Escape')e.stopPropagation()
+   })
+   dialog.addEventListener('cancel',e=>{
+    if(e.cancelable)dialog.close()
+   })
    dialog.addEventListener('close',()=>{
     dialog.remove()
     if(activeDialog===dialog)activeDialog=null
+    if((!opener?.isConnected||document.activeElement?.id==='send_textarea')&&ctx().isMobile?.()){
+     const ta=document.getElementById('send_textarea')
+     if(ta&&document.activeElement===ta)ta.blur()
+    }
    })
    document.body.append(dialog)
    activeDialog=dialog
