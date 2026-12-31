@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bindGlobalShortcuts, bindImeSafeSubmit, isStOverlayOpen } from '../keyboard-ime.mjs';
+import { bindGlobalShortcuts, bindImeSafeSubmit, isStOverlayOpen,
+    normalizeToggleShortcut, PRESET_TOGGLE_SHORTCUTS } from '../keyboard-ime.mjs';
 
 function send(target, key, props = {}, type = 'keydown') {
     const event = new Event(type, { cancelable: true, bubbles: true });
     Object.assign(event, { key });
+    // Node Event defaults to untrusted. Model a physical Escape unless explicitly overridden.
+    if (key === 'Escape') props = { isTrusted: true, ...props };
     for (const [name, value] of Object.entries(props)) Object.defineProperty(event, name, { value });
     let stopped = false;
     event.stopPropagation = () => { stopped = true; };
@@ -24,6 +27,24 @@ function phone(options = {}) {
     });
     return { win, doc, nodes, state, dispose };
 }
+
+test('untrusted Escape passes through without stepping back', () => {
+    const { win, state } = phone();
+    assert.equal(send(win, 'Escape', { isTrusted: false }), false);
+    assert.equal(state.depth, 2);
+});
+
+test('settings normalize presets, disable empty values and fall back for unsupported chords', () => {
+    assert.ok(Object.isFrozen(PRESET_TOGGLE_SHORTCUTS));
+    assert.deepEqual(PRESET_TOGGLE_SHORTCUTS, ['Alt+Shift+H', 'Alt+Shift+P', 'Ctrl+Shift+H', '']);
+    for (const value of PRESET_TOGGLE_SHORTCUTS) assert.equal(normalizeToggleShortcut(value), value);
+    for (const value of [false, null, undefined, '  ']) assert.equal(normalizeToggleShortcut(value), '');
+    assert.equal(normalizeToggleShortcut(' shift + ALT + p '), 'Alt+Shift+P');
+    assert.equal(normalizeToggleShortcut('SHIFT+ctrl+h'), 'Ctrl+Shift+H');
+    for (const value of [true, 0, {}, 'Ctrl+K', 'Alt++P', 'Shift+Shift+P', 'Alt+Shift+P+P', 'Escape']) {
+        assert.equal(normalizeToggleShortcut(value), 'Alt+Shift+H');
+    }
+});
 
 test('Escape yields to Popup, open dialogs, native editors, legacy panels and drawers', () => {
     const { win, nodes, state } = phone();

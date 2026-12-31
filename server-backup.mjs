@@ -148,8 +148,76 @@ export function createServerBackup({ ctx, deviceId, fetch: request = globalThis.
         return { written: true, snapshot };
     }
 
+    const snapshotPath = /^user\/files\/huameitang_v1_[a-zA-Z0-9._-]+\.json$/;
+    const allowed = path => typeof path === 'string' && snapshotPath.test(path);
+
+    function postFiles(action, body, signal) {
+        return request('/api/files/' + action, {
+            method: 'POST', redirect: 'error', signal,
+            headers: (typeof ctx === 'function' ? ctx() : ctx).getRequestHeaders(),
+            body: JSON.stringify(body),
+        });
+    }
+
+    async function listServerSnapshots(signal) {
+        const response = await postFiles('list', { prefix: 'huameitang_v1_' }, signal);
+        if (response.status === 404) return null;
+        check(response.ok, '快照列表读取失败');
+        const data = await response.json();
+        const files = Array.isArray(data) ? data : data?.files;
+        check(Array.isArray(files), '快照列表格式无效');
+        const paths = files.map(file => typeof file === 'string' ? file : file?.path ?? file?.name)
+            .filter(name => typeof name === 'string')
+            .map(name => name.startsWith('user/files/') ? name : 'user/files/' + name);
+        return [...new Set(paths.filter(allowed))];
+    }
+
+    async function deleteServerSnapshots({ timeoutMs = 1500, paths } = {}) {
+        const controller = new AbortController();
+        let targets = [];
+        const done = new Set();
+        let timer;
+        const timeout = new Promise(resolve => {
+            timer = setTimeout(() => {
+                controller.abort();
+                resolve(false);
+            }, timeoutMs);
+        });
+
+        async function remove() {
+            if (paths === undefined) {
+                paths = await listServerSnapshots(controller.signal)
+                    ?? [main, ...[0, 1, 2].map(slot)].map(name => 'user/files/' + name);
+            }
+            // A late list response must never start new deletes after the deadline.
+            if (controller.signal.aborted || !Array.isArray(paths)) return false;
+            targets = [...new Set(paths.filter(allowed))];
+            await Promise.all(targets.map(async path => {
+                try {
+                    const { status } = await postFiles('delete', { path }, controller.signal);
+                    if (status === 200 || status === 404) done.add(path);
+                } catch {
+                    // Unconfirmed paths are reported as failed, including aborted requests.
+                }
+            }));
+            return done.size === targets.length;
+        }
+
+        let ok = false;
+        try {
+            ok = await Promise.race([remove(), timeout]);
+        } catch {
+            // Only an explicit list 404 permits the legacy fallback.
+        } finally {
+            clearTimeout(timer);
+        }
+        const deleted = targets.filter(path => done.has(path));
+        const failed = targets.filter(path => !done.has(path));
+        return { ok, deleted, failed, timedOut: controller.signal.aborted };
+    }
+
     let queue = Promise.resolve();
-    return { probeRecovery, upload(input) {
+    return { probeRecovery, listServerSnapshots, deleteServerSnapshots, upload(input) {
         const job = queue.then(() => upload(input));
         queue = job.catch(() => {});
         return job;

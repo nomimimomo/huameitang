@@ -21,6 +21,10 @@ import {validateFormatPack} from './custom-formats.mjs'
 import {buildDiagnosticReport} from './diagnostic-report.mjs'
 import {registerHuameitangCommands} from './slash-commands.mjs'
 import {createBackgroundNotifier} from './bg-notify.mjs'
+import {PRESET_TOGGLE_SHORTCUTS,normalizeToggleShortcut} from './keyboard-ime.mjs'
+import {bindLifecycleChannel,runCleanHook} from './cleanup-hook.mjs'
+import {BGM_DB_NAME} from './bgm-idb-store.mjs'
+import {runStandaloneRestore} from './standalone-restore.mjs'
 
 // No host context, preset, summary or model access in this local view.
 function mountSampleTalk(root,deps){
@@ -50,6 +54,35 @@ function mountSampleTalk(root,deps){
  return {destroy(){delete deps.resetDiscussion}}
 }
 let active
+let cleanResources=null
+
+export async function huameitangCleanHook(){
+ const host=window.SillyTavern?.getContext?.()
+ const settings=host?.extensionSettings?.huameitang
+ const resources=cleanResources
+ const scope=resources?.mailScope??settings?.mailScope
+ const dbNames=[scope?'hmt:'+scope:null,BGM_DB_NAME].filter(Boolean)
+ const deleteServerSnapshots=resources?.deleteServerSnapshots??(host
+  ?({timeoutMs})=>createServerBackup({ctx:host,deviceId:'clean-hook'}).deleteServerSnapshots({timeoutMs})
+  :undefined)
+ return runCleanHook({
+  closeLocalDbs:resources?.closeLocalDbs,
+  dbNames,
+  deleteServerSnapshots,
+  clearSettings:async()=>{
+   try{
+    for(let i=localStorage.length-1;i>=0;i--){
+     const k=localStorage.key(i)
+     if(k?.startsWith('hmt:'))localStorage.removeItem(k)
+    }
+   }catch{}
+   if(host?.extensionSettings&&'huameitang' in host.extensionSettings){
+    delete host.extensionSettings.huameitang
+    await host.saveSettings?.()
+   }
+  }
+ })
+}
 function install(demo){
  const locale=window.SillyTavern?.getContext?.()
  const tr=(key,...args)=>translate(locale,key,...args)
@@ -139,6 +172,21 @@ function install(demo){
    })
    cleanup.push(()=>dbLifecycle.dispose())
    dbRef=nativeStore('hmt:'+config.mailScope,{lifecycle:dbLifecycle})
+   const offLifecycle=bindLifecycleChannel({
+    onCloseIdb:()=>{
+     try{dbRef?.getDb?.()?.close?.()}catch{}
+     try{dbRef?.clearDb?.()}catch{}
+    }
+   })
+   cleanup.push(offLifecycle)
+   cleanResources={
+    mailScope:config.mailScope,
+    closeLocalDbs:()=>{
+     try{dbRef?.getDb?.()?.close?.()}catch{}
+     try{dbRef?.clearDb?.()}catch{}
+    },
+    deleteServerSnapshots:undefined,
+   }
    mailbox=createMailbox({
     scope:config.mailScope,
     legacy,
@@ -236,11 +284,31 @@ function install(demo){
    box.onchange=()=>{
     config[flag]=box.checked
     if(flag==='duck'&&!box.checked)duck.restoreNow()
-    ctx().saveSettingsDebounced?.()
+    void(ctx().saveSettings?.()??ctx().saveSettingsDebounced?.())
    }
    option.prepend(box)
    settings.append(option)
   }
+  const shortcutRow=el('div')
+  shortcutRow.className='hmt-inline-actions hmt-shortcut-row'
+  const shortcutButtons=PRESET_TOGGLE_SHORTCUTS.filter(Boolean).map(chord=>{
+   const btn=button(chord,()=>{
+    config.shortcutChord=normalizeToggleShortcut(chord)
+    refreshShortcutButtons()
+    void(ctx().saveSettings?.()??ctx().saveSettingsDebounced?.())
+   })
+   btn.dataset.chord=chord
+   return btn
+  })
+  function refreshShortcutButtons(){
+   const current=normalizeToggleShortcut(config.shortcutChord||'Alt+Shift+H')
+   for(const btn of shortcutButtons){
+    btn.setAttribute('aria-pressed',String(btn.dataset.chord===current))
+   }
+  }
+  refreshShortcutButtons()
+  shortcutRow.append(...shortcutButtons)
+  settings.append(shortcutRow)
   const coexist=el('label',tr('hmt.settings.yield')),yieldInput=el('input')
   yieldInput.type='checkbox'
   yieldInput.checked=config.autoYield!==false
@@ -333,10 +401,14 @@ function install(demo){
     localStorage.setItem('hmt:device',deviceId)
    }catch{/* session-only device ID when storage is blocked */}
    const backup=createServerBackup({ctx:live,deviceId})
+   if(cleanResources)cleanResources.deleteServerSnapshots=opts=>backup.deleteServerSnapshots(opts)
    const box=el('div'),note=el('small'),save=button(tr('hmt.backup.save'),event=>{if(event.isTrusted)void run(true)}),restore=button(tr('hmt.backup.restore'),()=>run(false))
    box.className='hmt-backup'
    note.setAttribute('role','status')
    box.append(el('small',tr('hmt.risk.backup')),save,restore,note)
+   const pwaHint=el('small')
+   pwaHint.setAttribute('role','status')
+   box.append(pwaHint)
    settings.append(box)
    let busy=false,disposed=false,toast
    cleanup.push(()=>{disposed=true;if(toast)globalThis.toastr?.clear(toast)})
@@ -367,6 +439,25 @@ function install(demo){
     }finally{busy=save.disabled=restore.disabled=false}
    }
    probe=async()=>{
+    if(disposed)return
+    const standaloneResult=await runStandaloneRestore({
+     win:window,
+     nav:navigator,
+     getLocalCount:async()=>(await mailbox.snapshot()).letters.length,
+     probeRecovery:()=>backup.probeRecovery(),
+     applySnapshot:async snapshot=>{
+      await mailbox.snapshot(snapshot)
+      await sync.reload()
+      syncBus.markDirty('backup',live().getCurrentChatId()||'all',snapshot.revision??Date.now())
+     }
+    })
+    if(disposed)return
+    if(standaloneResult.showLocalBgmHint)pwaHint.textContent=tr('hmt.pwa.bgmHint')
+    if(standaloneResult.restored){
+     note.textContent=tr('hmt.pwa.restored',standaloneResult.count)
+     globalThis.toastr?.success(note.textContent)
+     return
+    }
     if((await mailbox.snapshot()).letters.length||disposed)return
     const {count}=await backup.probeRecovery()
     if(count&&!disposed&&!busy)toast=globalThis.toastr?.info(tr('hmt.backup.available',count),'话梅糖',{onclick:()=>run(false)})
@@ -423,7 +514,7 @@ function install(demo){
   async function openDiagnosticDialog(){
    const opener=document.activeElement
    const reportText=await buildDiagnosticReport({
-    ctx:host,win:window,doc:document,extensionVersion:'1.1',hmtMetrics:collectMetrics()
+    ctx:host,win:window,doc:document,extensionVersion:'1.2',hmtMetrics:collectMetrics()
    })
    if(diagDisposed)return
    activeDialog?.remove()
@@ -481,6 +572,20 @@ function install(demo){
    else dialog.setAttribute('open','')
   }
   settings.append(button(tr('hmt.diag.open'),()=>void openDiagnosticDialog()))
+  const cleanNote=el('small')
+  cleanNote.setAttribute('role','status')
+  const cleanBtn=button(tr('hmt.clean.button'),async()=>{
+   if(!window.confirm(tr('hmt.clean.confirm')))return
+   cleanBtn.disabled=true
+   try{
+    const res=await huameitangCleanHook()
+    const ok=!res.timedOut&&res.settingsCleared&&res.idbResults.every(r=>r.ok)&&(!res.serverResult||res.serverResult.ok!==false)
+    cleanNote.textContent=tr(ok?'hmt.clean.done':'hmt.clean.partial')
+   }catch{
+    cleanNote.textContent=tr('hmt.clean.partial')
+   }finally{cleanBtn.disabled=false}
+  })
+  settings.append(cleanBtn,cleanNote)
   if(typeof host.registerDebugFunction==='function')
    host.registerDebugFunction('huameitang-diagnostic',tr('hmt.diag.title'),tr('hmt.diag.desc'),()=>{if(!diagDisposed)void openDiagnosticDialog()})
  }
@@ -499,7 +604,7 @@ function install(demo){
   }
  }
  const shell=mountWatchShell({ctx:locale,richMessage,sync,character,
-  getToggleShortcut:()=>config.shortcut===false?false:'Alt+Shift+P',
+  getToggleShortcut:()=>config.shortcut===false?false:normalizeToggleShortcut(config.shortcutChord||'Alt+Shift+H'),
   threadKey:id=>JSON.stringify([live().getCurrentChatId(),id]),
   threadMeta:config.thread_meta??={},
   saveThreads:()=>{ctx().saveSettingsDebounced?.();syncBus?.markDirty('pin',live().getCurrentChatId()||'all',Date.now())},
@@ -530,7 +635,8 @@ function install(demo){
  })
  if(sync){
   let state={}
-  listen('CHAT_CHANGED',()=>{state={};mail.chatChanged();pages.manage.reset()})
+  let activeChatScope=live().getCurrentChatId()
+  listen('CHAT_CHANGED',()=>{activeChatScope=live().getCurrentChatId();state={};mail.chatChanged();pages.manage.reset()})
   const reconcile=(oldAvatar,newAvatar)=>{
    const c=live()
    if(c.groupId==null)return
@@ -577,9 +683,11 @@ function install(demo){
    const id=group?pickProactiveMember(c.chat,c,state.lastPickedAvatar)?.avatar:character().name
    if(!id)return
    const current=state
+   const startChatId=c.getCurrentChatId()
+   activeChatScope=startChatId
    void Promise.resolve(mail.rendered(Number(i),type,{...options(id),enabled:config.enabled===true,interval:config.interval||5,
     hasLetter:routedMessages(floor,c).some(m=>m.unread)})).then(status=>{
-     if(group&&status==='sent')current.lastPickedAvatar=id
+     if(group&&status==='sent'&&activeChatScope===startChatId&&live().getCurrentChatId()===startChatId)current.lastPickedAvatar=id
     })
   })
  }
@@ -593,6 +701,7 @@ function install(demo){
   for(const fn of cleanup)fn()
   for(const page of Object.values(pages))page?.destroy?.()
   shell.destroy()
+  cleanResources=null
   active=null
  }}
 }

@@ -1,3 +1,20 @@
+export const PRESET_TOGGLE_SHORTCUTS = Object.freeze(['Alt+Shift+H', 'Alt+Shift+P', 'Ctrl+Shift+H', '']);
+
+// Settings accept only presets, ignoring case, whitespace and modifier order.
+// Direct bindGlobalShortcuts callers can still supply custom chords.
+export function normalizeToggleShortcut(value) {
+    if (value == null || value === false) return '';
+    if (typeof value !== 'string') return PRESET_TOGGLE_SHORTCUTS[0];
+    if (!value.trim()) return '';
+    const parts = value.split('+').map(part => part.trim().toLowerCase());
+    const key = parts.pop();
+    if (parts.length === 2 && parts.includes('shift')) {
+        if (parts.includes('alt') && key === 'p') return 'Alt+Shift+P';
+        if (parts.includes('ctrl') && key === 'h') return 'Ctrl+Shift+H';
+    }
+    return PRESET_TOGGLE_SHORTCUTS[0];
+}
+
 const overlaySelectors = [
     'dialog[open]:not([closing])', '#curEditTextarea', '#mes_stop', '#dialogue_popup',
     '#select_chat_popup', '#character_popup', '#dialogue_del_mes_cancel', '#logprobsViewer',
@@ -50,6 +67,7 @@ export function bindGlobalShortcuts({
     function keydown(event) {
         if (event.defaultPrevented || event.isComposing) return;
         const escape = event.key === 'Escape';
+        if (escape && event.isTrusted === false) return;
         if (escape ? !isOpen() : !matchesShortcut(event, getToggleShortcut())) return;
         const target = event.composedPath?.()[0] ?? event.target;
         if ([target, doc.activeElement].some(node => editable(node) && !isInsidePhone(node))) return;

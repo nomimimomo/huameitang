@@ -314,7 +314,13 @@ export function createMessageSync(ctx, options = {}) {
         const previous = new Set(floors.map(m=>m.msgKey));
         const chat = c.chat ?? [];
         // Deletion supplies the new length. Recompute every shifted mesId.
-        const count = type === 'MESSAGE_DELETED' && Number.isInteger(index) ? index : chat.length;
+        const count = type === 'MESSAGE_DELETED' && Number.isInteger(index)
+            ? Math.min(Math.max(0, index), chat.length) : chat.length;
+        if (type === 'MESSAGE_SWIPED') {
+            // ST can signal a non-final swipe before the cached signature changes.
+            if (!Number.isInteger(index)) index = chat.length - 1;
+            cache.delete(index);
+        }
         const root=doc?.querySelector('#chat');
         const lazy=count>100 && root && globalThis.IntersectionObserver;
         if(lazy) observe(root);
@@ -362,7 +368,6 @@ export function createMessageSync(ctx, options = {}) {
         for(const k of cache.keys()) if(k>=count) cache.delete(k);
         if (!active || token !== scanGen || next !== chatId(context())) return;
         if(type!=='viewport') restore();
-        save(state,false);
         if (type === 'MESSAGE_DELETED') {
             // ST splices the array in place. Transfer flags by surviving floor identity,
             // including when a duplicate takes the deleted row's exact old key.
@@ -375,8 +380,8 @@ export function createMessageSync(ctx, options = {}) {
                     if (oldRead.has(prev?.msgKey ?? row.msgKey)) state.read.add(row.msgKey);
                 }
             }
-            save(state);
         }
+        save(state,type === 'MESSAGE_DELETED');
         prior = new Map(batches.map(b=>[b.floor,b.rows]));
         floors = batches.flatMap(b=>b.rows);
         for (const {mesId,raw,rows} of batches) {

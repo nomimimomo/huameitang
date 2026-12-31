@@ -151,7 +151,7 @@ test('headless Chromium with synthetic ST 1.13.4 DOM and event bus',{skip:!exist
     const page='<div id="chat"></div><script type="module">import {createMessageSync} from "/message-sync.mjs";('
         +browser+')(createMessageSync,'+host+').then(()=>document.body.textContent="PASS",e=>document.body.textContent=e.stack)</script>';
     const server=createServer((req,res)=>{
-        if(['/message-sync.mjs','/message-parser.mjs','/group-context.mjs'].includes(req.url)){
+        if(['/message-sync.mjs','/message-parser.mjs','/group-context.mjs','/custom-formats.mjs'].includes(req.url)){
             res.setHeader('Content-Type','text/javascript');
             res.end(readFileSync(new URL('..'+req.url,import.meta.url)));
         }else{

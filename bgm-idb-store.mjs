@@ -124,12 +124,15 @@ export function createBgmIdbStore({
                 };
                 db.onclose = onDisconnect;
                 db.addEventListener?.('close', onDisconnect);
-                db.onversionchange = () => {
+                const onVersionChange = () => {
+                    if (currentDb !== db) return;
                     try {
                         db.close?.();
                     } catch {}
-                    if (currentDb === db) resetConnection();
+                    onDisconnect();
                 };
+                db.addEventListener?.('versionchange', onVersionChange);
+                db.onversionchange = onVersionChange;
                 resolve(db);
             };
         }).catch((err) => {
@@ -453,13 +456,13 @@ export function createBgmIdbStore({
         }
     }
 
-    async function clearDatabase() {
+    async function clearDatabase({ timeoutMs = 3000 } = {}) {
         close();
         if (!idb || typeof idb.deleteDatabase !== 'function') {
             degraded = true;
             return false;
         }
-        return new Promise((resolve) => {
+        const deletion = new Promise((resolve) => {
             let req;
             try {
                 req = idb.deleteDatabase(dbName);
@@ -475,6 +478,15 @@ export function createBgmIdbStore({
             };
             req.onblocked = () => resolve(false);
         });
+        let timer;
+        const timeout = new Promise(resolve => {
+            timer = setTimeout(() => resolve(false), timeoutMs);
+        });
+        try {
+            return await Promise.race([deletion, timeout]);
+        } finally {
+            clearTimeout(timer);
+        }
     }
 
     function isDegraded() {

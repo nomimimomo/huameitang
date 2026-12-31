@@ -4,7 +4,7 @@
 
 A lightweight companion watch-and-phone extension for SillyTavern (minimum client `1.13.4`, compatible with `1.20.1+`). Collapsed, it sits in the corner as a watch face showing playback status or the active character avatar and time, popping up incoming message previews without stealing `#send_textarea` focus or pausing audio.
 
-Current version: **1.1**.
+Current version: **1.2**.
 
 ## Installation
 
@@ -24,7 +24,7 @@ Install through SillyTavern (**do not manually unpack a ZIP**):
   - **Listen Together**: Same-origin Rainday music integration with optional character song reactions.
   - **Podcast**: Public Apple iTunes Search & Lookup (no key, no RSS fetching, rate-limited with session cache), HTTPS direct-link validation (private/`::ffff:`/credentials blocked, signed URLs session-only), platform & short-link safe external open (Apple Podcasts, Xiaoyuzhou, Ximalaya, Spotify), `0.75–2x` playback speed with pitch preservation, VOD capability probing, and event-driven resume bookmarks.
   - **BGM**: Multi-file local audio import (pure extension `accept`, isolated session-only `mintedBlobUrls` registry), scene playlists, loop/single/shuffle modes, and progress seeking.
-- **Reading Helpers & Diagnostics**: `#tts_audio` audio ducking (pause-and-resume for podcasts and read-only volumes), offline message search/highlight/pin/Markdown export, desktop `Alt+Shift+P` + `Esc` arbitration with CJK IME send guard, SillyTavern Slash commands (`/hmt-open`, `/hmt-unread`, `/hmt-bgm`), opt-in background title/desktop unread notifications, and a redacted diagnostic report dialog.
+- **Reading Helpers & Diagnostics**: `#tts_audio` audio ducking (pause-and-resume for podcasts and read-only volumes), offline message search/highlight/pin/Markdown export, configurable toggle shortcuts (`Alt+Shift+H` default preset to avoid `Alt+Shift+P` conflicts) + trusted-only `Esc` arbitration with CJK IME send guard, SillyTavern Slash commands (`/hmt-open`, `/hmt-unread`, `/hmt-bgm`), native `manifest.hooks.clean` cleanup with `/api/files/delete` and manual fallback button, mobile audio interruption guard + standalone PWA server snapshot recovery, opt-in background title/desktop unread notifications, and a redacted diagnostic report dialog.
 
 ## Privacy & Network Disclosure
 

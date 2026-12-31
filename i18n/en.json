@@ -163,5 +163,11 @@
   "hmt.error.switch": "Switch failed. Check extension files and host status.",
   "hmt.error.version": "Incompatible settings. Messages are kept in memory only.",
   "hmt.demo.reply": "Show scripted reply",
-  "hmt.demo.only": "The demo supports only music and discussion."
+  "hmt.demo.only": "The demo supports only music and discussion.",
+  "hmt.clean.button": "Clear all data",
+  "hmt.clean.confirm": "Clear all Huameitang local mailboxes, cached local BGM, server backup snapshots, and extension settings? This cannot be undone.",
+  "hmt.clean.done": "All local and backup data cleared",
+  "hmt.clean.partial": "Some data could not be cleared. Close other SillyTavern tabs and retry.",
+  "hmt.pwa.restored": "Restored ${0} letters from server snapshot in standalone PWA mode",
+  "hmt.pwa.bgmHint": "Home Screen PWA storage is isolated from Safari. Local BGM files must be imported separately."
 }

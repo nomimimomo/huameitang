@@ -163,5 +163,11 @@
   "hmt.error.switch": "模式切换失败，请检查扩展文件和宿主状态后重试。",
   "hmt.error.version": "设置版本不兼容，手机消息仅保留在内存中",
   "hmt.demo.reply": "查看固定回答",
-  "hmt.demo.only": "示例仅提供听歌与讨论"
+  "hmt.demo.only": "示例仅提供听歌与讨论",
+  "hmt.clean.button": "清空全部数据",
+  "hmt.clean.confirm": "确认清空话梅糖本地信箱、本机 BGM 缓存、服务端备份快照和插件设置？此操作不可撤销。",
+  "hmt.clean.done": "已清空全部本地与备份数据",
+  "hmt.clean.partial": "部分数据未能清空，请关闭其他酒馆标签页后重试",
+  "hmt.pwa.restored": "检测到主屏幕独立模式，已自动从服务端快照恢复 ${0} 条信件",
+  "hmt.pwa.bgmHint": "主屏幕与 Safari 浏览器存储相互独立，本机 BGM 需单独重新导入"
 }

@@ -2,6 +2,7 @@ const PAUSE_REASONS = new Set([
     'NONE',
     'USER_PAUSE',
     'OS_INTERRUPT',
+    'SYSTEM_INTERRUPTED',
     'TAB_PREEMPTED',
     'TTS_DUCK_PAUSE',
 ]);
@@ -72,6 +73,7 @@ export function syncMediaSession({
     audio,
     mode = 'none',
     streamKind = 'NON_SEEKABLE',
+    playbackState,
     metadata,
     actions = {},
     nav = globalThis.navigator,
@@ -88,6 +90,13 @@ export function syncMediaSession({
             ms.metadata = null;
         } catch {}
     }
+
+    const nextPlaybackState = playbackState !== undefined
+        ? playbackState
+        : (mode === 'none' ? 'none' : (audio?.paused === false ? 'playing' : 'paused'));
+    try {
+        ms.playbackState = nextPlaybackState;
+    } catch {}
 
     const handlers = actions && typeof actions === 'object' ? actions : {};
     const setHandler = (name, fn) => {
@@ -152,6 +161,14 @@ export function createAudioSession({
 
     let podcastRate = PODCAST_RATES.includes(initialPodcastRate) ? initialPodcastRate : 1;
 
+    const audioSessionApi = (() => {
+        try {
+            return nav && typeof nav === 'object' && 'audioSession' in nav ? nav.audioSession : null;
+        } catch {
+            return null;
+        }
+    })();
+
     const state = {
         owner: 'none',
         itemId: null,
@@ -163,6 +180,7 @@ export function createAudioSession({
         canBookmark: false,
         duration: 0,
         playbackRate: 1,
+        audioSessionState: audioSessionApi?.state ? String(audioSessionApi.state) : 'unknown',
     };
 
     let currentYield = null;
@@ -173,6 +191,26 @@ export function createAudioSession({
 
     function getState() {
         return { ...state };
+    }
+
+    function applyAudioSessionType() {
+        try {
+            if (audioSessionApi) audioSessionApi.type = 'playback';
+        } catch {}
+    }
+
+    function onAudioSessionStateChange() {
+        if (disposed || !audioSessionApi) return;
+        const nextState = String(audioSessionApi.state || 'unknown');
+        state.audioSessionState = nextState;
+        if (nextState === 'interrupted' && state.owner !== 'none' && state.pauseReason === 'NONE') {
+            state.pauseReason = 'SYSTEM_INTERRUPTED';
+        }
+        emitState();
+    }
+
+    function canPlayNow() {
+        return state.audioSessionState !== 'interrupted';
     }
 
     function emitState() {
@@ -289,6 +327,7 @@ export function createAudioSession({
             state.duration = 0;
         }
 
+        applyAudioSessionType();
         applyRate(desiredRate());
         syncCurrentMediaSession();
         emitState();
@@ -308,7 +347,7 @@ export function createAudioSession({
         currentMetadata = undefined;
         currentActions = {};
         applyRate(1);
-        syncMediaSession({ mode: 'none', nav });
+        syncMediaSession({ mode: 'none', playbackState: 'none', nav });
         emitState();
         return true;
     }
@@ -392,6 +431,7 @@ export function createAudioSession({
 
     function onPlay() {
         if (disposed) return;
+        applyAudioSessionType();
         const target = desiredRate();
         if (audio && audio.playbackRate !== target) applyRate(target);
         if (state.pauseReason !== 'NONE' && state.pauseReason !== 'TTS_DUCK_PAUSE') {
@@ -407,7 +447,7 @@ export function createAudioSession({
         const actual = audio.playbackRate;
         if (!Number.isFinite(actual) || actual <= 0 || actual === state.playbackRate) return;
         state.playbackRate = actual;
-        syncPositionState();
+        syncCurrentMediaSession();
         emitState();
     }
 
@@ -421,17 +461,23 @@ export function createAudioSession({
 
     function onPause() {
         if (disposed) return;
+        if (state.owner !== 'none' && state.pauseReason === 'NONE') {
+            state.pauseReason = 'SYSTEM_INTERRUPTED';
+            emitState();
+        }
+        syncCurrentMediaSession();
         emitBookmark(false);
     }
 
     function onSeeked() {
         if (disposed) return;
-        syncPositionState();
+        syncCurrentMediaSession();
         emitBookmark(false);
     }
 
     function onEnded() {
         if (disposed) return;
+        syncCurrentMediaSession();
         emitBookmark(true);
     }
 
@@ -447,7 +493,18 @@ export function createAudioSession({
         syncCurrentMediaSession();
     }
 
+    function onPageHide() {
+        if (disposed) return;
+        if (state.owner === 'podcast' && state.canBookmark) {
+            emitBookmark(false);
+        }
+    }
+
     function onVisibilityChange() {
+        if (doc?.visibilityState === 'hidden') {
+            onPageHide();
+            return;
+        }
         if (doc?.visibilityState === 'visible') onForeground();
     }
 
@@ -473,8 +530,12 @@ export function createAudioSession({
     if (doc && typeof doc.addEventListener === 'function') {
         doc.addEventListener('visibilitychange', onVisibilityChange);
     }
+    if (audioSessionApi && typeof audioSessionApi.addEventListener === 'function') {
+        audioSessionApi.addEventListener('statechange', onAudioSessionStateChange);
+    }
     if (win && typeof win.addEventListener === 'function') {
         win.addEventListener('pageshow', onForeground);
+        win.addEventListener('pagehide', onPageHide);
         win.addEventListener('focus', onForeground);
     }
 
@@ -490,11 +551,15 @@ export function createAudioSession({
         if (doc && typeof doc.removeEventListener === 'function') {
             doc.removeEventListener('visibilitychange', onVisibilityChange);
         }
+        if (audioSessionApi && typeof audioSessionApi.removeEventListener === 'function') {
+            audioSessionApi.removeEventListener('statechange', onAudioSessionStateChange);
+        }
         if (win && typeof win.removeEventListener === 'function') {
             win.removeEventListener('pageshow', onForeground);
+            win.removeEventListener('pagehide', onPageHide);
             win.removeEventListener('focus', onForeground);
         }
-        syncMediaSession({ mode: 'none', nav });
+        syncMediaSession({ mode: 'none', playbackState: 'none', nav });
     }
 
     return {
@@ -504,6 +569,7 @@ export function createAudioSession({
         setMediaActions,
         setPauseReason,
         canDuckResume,
+        canPlayNow,
         shouldPreferDuckPause,
         seekBy,
         seekTo,

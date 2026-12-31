@@ -4,9 +4,15 @@
 
 话梅糖是 SillyTavern 里的小手机。平时它收在屏幕角落，显示角色头像和时间。正文里出现发给你的消息时，表盘会显示来信，点一下就能进入对应会话。想继续看剧情，收起手机就好。
 
-当前版本为 **1.1**。
+当前版本为 **1.2**。
 
 每次更新版本号增加 0.1，只保留一位小数，不加后缀。例如 0.2 → 0.3 → 0.4，0.9 之后为 1.0。
+
+## 1.2 更新说明
+
+- **ST `1.20.2` 事件与快捷键冲突修复**：`MESSAGE_SWIPED(mesId)` 精确失效对应楼层缓存；`MESSAGE_DELETED` 按批量删除钳位并保留幸存楼层已读态；`CHAT_CHANGED` 入口捕获作用域并校验过期异步结果；`Escape` 仅响应可信按键（`isTrusted !== false`，规避合成事件误关）；设置页提供预设快捷键切换（默认 `Alt+Shift+H`，避开 `Alt+Shift+P` 冲突）。
+- **`manifest.hooks.clean` 卸载清理全链路**：接入 `hooks.clean`（`huameitangCleanHook`，向下兼容 `1.13.4` 零报错），通过 `BroadcastChannel('hmt_lifecycle_v1')` 广播 `CLOSE_IDB` 关库并执行 `3000ms` IDB 删库 + `1500ms` 服务端快照清理（`POST /api/files/list` 扫描，`404` 自动回退已知路径）；设置页保留手动「清空全部数据」按钮兜底旧版 ST。
+- **移动端中断状态机与 Standalone PWA 恢复**：单 `<audio>` 新增 `SYSTEM_INTERRUPTED` 意图守卫（绝不在蓝牙断开后自动外放），渐进增强 `navigator.audioSession` 与 `mediaSession.playbackState` 同步，`pause`/`visibilitychange`/`pagehide` 即时落盘书签；iOS Standalone 空库自动从服务端快照恢复并提示本地 BGM 需单独导入，左右预留 `>= 20px` 边缘手势安全区。
 
 ## 1.1 更新说明
 

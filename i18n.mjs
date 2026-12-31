@@ -165,6 +165,12 @@ const messages = {
     'hmt.error.version': ["设置版本不兼容，手机消息仅保留在内存中","Incompatible settings. Messages are kept in memory only."],
     'hmt.demo.reply': ["查看固定回答","Show scripted reply"],
     'hmt.demo.only': ["示例仅提供听歌与讨论","The demo supports only music and discussion."],
+    'hmt.clean.button': ["清空全部数据","Clear all data"],
+    'hmt.clean.confirm': ["确认清空话梅糖本地信箱、本机 BGM 缓存、服务端备份快照和插件设置？此操作不可撤销。","Clear all Huameitang local mailboxes, cached local BGM, server backup snapshots, and extension settings? This cannot be undone."],
+    'hmt.clean.done': ["已清空全部本地与备份数据","All local and backup data cleared"],
+    'hmt.clean.partial': ["部分数据未能清空，请关闭其他酒馆标签页后重试","Some data could not be cleared. Close other SillyTavern tabs and retry."],
+    'hmt.pwa.restored': ["检测到主屏幕独立模式，已自动从服务端快照恢复 ${0} 条信件","Restored ${0} letters from server snapshot in standalone PWA mode"],
+    'hmt.pwa.bgmHint': ["主屏幕与 Safari 浏览器存储相互独立，本机 BGM 需单独重新导入","Home Screen PWA storage is isolated from Safari. Local BGM files must be imported separately."],
 };
 
 /** Pass the host context or null. Re-read the locale on each call for live switches. */
