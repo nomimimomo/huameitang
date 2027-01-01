@@ -3,10 +3,16 @@
     --edge: var(--SmartThemeBorderColor, currentColor);
     color: var(--ink);
     font: 14px/20px system-ui, sans-serif;
+}
+.hmt-watch :is(button, input, textarea, select, svg) {
+    all: revert;
+    box-sizing: border-box;
     text-shadow: none;
 }
+.hmt-watch, .hmt-watch * { text-shadow: none; }
 .hmt-watch [hidden], .hmt-watch:has(> section:not([hidden])) > .hmt-face { display: none !important; }
-.hmt-watch :where(.hmt-face, section, header, nav, .hmt-page, .hmt-feed, article, .hmt-compose, button, textarea) {
+.hmt-watch :is(.hmt-face, .hmt-page, .hmt-feed, .hmt-compose),
+.hmt-watch :is(section, header, nav, article, button, textarea) {
     box-sizing: border-box;
     min-width: 0;
     margin: 0;
@@ -14,7 +20,7 @@
     gap: 8px;
     align-items: center;
 }
-.hmt-watch > :where(.hmt-face, section) {
+.hmt-watch > :is(.hmt-face, section) {
     position: fixed;
     z-index: 2500;
     right: calc(16px + env(safe-area-inset-right, 0px));
@@ -117,10 +123,23 @@
 }
 .hmt-watch textarea { flex: 1; resize: none; height: 40px; }
 .hmt-watch .hmt-compose button { background: var(--ink); color: var(--watch-bg); }
+.hmt-watch.dragging, .hmt-watch.dragging *,
+.hmt-watch[data-dragging="true"], .hmt-watch[data-dragging="true"] *,
+.hmt-watch:has(> section:not([hidden])), .hmt-watch:has(> section:not([hidden])) *,
+.hmt-watch:has(> .hmt-face:active), .hmt-watch:has(> .hmt-face:active) * {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+@media (max-width: 1000px) {
+    .hmt-watch, .hmt-watch * {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+}
 @media (max-width: 640px) {
     .hmt-watch > .hmt-mask { position:absolute; inset:0; pointer-events:auto; touch-action:none; }
     .hmt-watch .hmt-face { width: 148px; height: 44px; }
-    .hmt-watch > section {
+    .hmt-watch > section:not([hidden]) {
         right: 0;
         bottom: 0;
         transform: translateY(calc(-1 * var(--watch-bottom)));
@@ -168,7 +187,6 @@
 .hmt-watch { position: fixed; top: 0; left: 0; width: 100vw; width: 100dvw; height: 100vh; height: 100dvh; z-index: 2500; pointer-events: none; }
 .hmt-watch:has(> section:not([hidden])), .hmt-watch > section { z-index: 5000; }
 .hmt-watch > :is(.hmt-face, section) { position:absolute; pointer-events:auto; }
-.hmt-watch * { text-shadow:none; }
 
 .hmt-watch .hmt-feed :is(#pocket-music,.hmt-au)[open] > :not([hidden]) + :not([hidden]) { margin-top:16px; }
 .hmt-watch .hmt-feed :is(#pocket-music,.hmt-au)[open] > summary { margin-bottom:0; }

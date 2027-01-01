@@ -25,6 +25,8 @@ import {PRESET_TOGGLE_SHORTCUTS,normalizeToggleShortcut} from './keyboard-ime.mj
 import {bindLifecycleChannel,runCleanHook} from './cleanup-hook.mjs'
 import {BGM_DB_NAME} from './bgm-idb-store.mjs'
 import {runStandaloneRestore} from './standalone-restore.mjs'
+import {resolveThemeSurface} from './gestures-theme.mjs'
+import {createTwoStepExporter,parseAndValidateBackup,planBackupImport,applyBackupImport} from './offline-backup.mjs'
 
 // No host context, preset, summary or model access in this local view.
 function mountSampleTalk(root,deps){
@@ -463,6 +465,114 @@ function install(demo){
     if(count&&!disposed&&!busy)toast=globalThis.toastr?.info(tr('hmt.backup.available',count),'话梅糖',{onclick:()=>run(false)})
    }
   }
+  const offlineBox=el('div'),offlineActions=el('div'),offlineNote=el('small')
+  offlineBox.className='hmt-backup'
+  offlineActions.className='hmt-inline-actions'
+  offlineNote.setAttribute('role','status')
+  const exporter=createTwoStepExporter({
+   collectData:async()=>{
+    const safeSettings={}
+    for(const flag of ['enabled','interval','duck','shortcut','shortcutChord','autoYield','bgNotify','bgTitle']){
+     if(flag in config)safeSettings[flag]=config[flag]
+    }
+    const snap=mailbox?await mailbox.snapshot():{letters:[]}
+    return {
+     settings:safeSettings,
+     mailboxes:Array.isArray(snap?.letters)?snap.letters:[],
+     customFormats:config.customFormats?[config.customFormats]:[],
+    }
+   }
+  })
+  cleanup.push(()=>exporter.dispose())
+  const dlBtn=button(tr('hmt.offline.download'),()=>{
+   try{exporter.triggerDownload()}catch{offlineNote.textContent=tr('hmt.offline.invalid')}
+  })
+  dlBtn.disabled=true
+  const shareBtn=button(tr('hmt.offline.share'),()=>{
+   void exporter.triggerShare().then(res=>{if(!res.ok)offlineNote.textContent=tr('hmt.offline.invalid')})
+  })
+  shareBtn.hidden=true
+  const prepBtn=button(tr('hmt.offline.prepare'),async()=>{
+   prepBtn.disabled=true
+   try{
+    const info=await exporter.prepare()
+    dlBtn.disabled=!info.ready
+    shareBtn.hidden=!info.canShareFiles
+    offlineNote.textContent=info.fileName+' · '+Math.max(1,Math.round(info.byteLength/1024))+' KB'
+   }catch{
+    offlineNote.textContent=tr('hmt.offline.invalid')
+   }finally{prepBtn.disabled=false}
+  })
+  const importInput=el('input')
+  importInput.type='file'
+  importInput.accept='.json,application/json'
+  importInput.hidden=true
+  importInput.setAttribute('aria-label',tr('hmt.offline.import'))
+  importInput.onchange=async()=>{
+   const file=importInput.files?.[0]
+   importInput.value=''
+   if(!file)return
+   try{
+    const incoming=parseAndValidateBackup(await file.arrayBuffer())
+    const existingSnap=mailbox?await mailbox.snapshot():{letters:[]}
+    const existing={
+     settings:{
+      enabled:config.enabled===true,interval:config.interval||5,
+      duck:config.duck!==false,shortcut:config.shortcut!==false,
+      autoYield:config.autoYield!==false,bgNotify:config.bgNotify===true,bgTitle:config.bgTitle===true
+     },
+     mailboxes:Array.isArray(existingSnap?.letters)?existingSnap.letters:[],
+     customFormats:config.customFormats?[config.customFormats]:[],
+    }
+    const summary=planBackupImport({incoming,existing,mode:'merge'})
+    const added=Object.values(summary).reduce((n,s)=>n+(s.added||0),0)
+    const updated=Object.values(summary).reduce((n,s)=>n+(s.updated||0),0)
+    const skipped=Object.values(summary).reduce((n,s)=>n+(s.skipped||0),0)
+    if(!window.confirm(tr('hmt.offline.confirm',added,updated,skipped)))return
+    let mergedLetters=[]
+    const res=await applyBackupImport({
+     incoming,existing,mode:'merge',
+     writeBatch:async(table,rows)=>{
+      if(table==='settings'&&rows[0]){
+       for(const flag of ['enabled','interval','duck','shortcut','autoYield','bgNotify','bgTitle']){
+        if(Object.hasOwn(rows[0],flag))config[flag]=rows[0][flag]
+       }
+       await(ctx().saveSettings?.()??ctx().saveSettingsDebounced?.())
+      }else if(table==='customFormats'&&rows[0]?.rules){
+       try{config.customFormats=validateFormatPack(rows[0])}catch{}
+      }else if(table==='mailboxes'){
+       mergedLetters.push(...rows)
+      }
+     }
+    })
+    if(mailbox&&mergedLetters.length){
+     const byId=new Map()
+     for(const row of existingSnap?.letters??[]){
+      const k=row?.id??row?.msgKey
+      if(k!=null)byId.set(k,row)
+     }
+     for(const row of mergedLetters){
+      const k=row?.id??row?.msgKey
+      if(k!=null)byId.set(k,row)
+     }
+     await mailbox.snapshot({
+      schemaVersion:1,
+      revision:(existingSnap?.revision??0)+1,
+      parentRevision:existingSnap?.revision??0,
+      updatedAt:Date.now(),
+      deviceId:'offline-import',
+      payload:{letters:[...byId.values()],deletedIds:existingSnap?.deletedIds??[]}
+     })
+     await sync?.reload()
+    }
+    offlineNote.textContent=tr('hmt.offline.done',res.batchesWritten)
+   }catch{
+    offlineNote.textContent=tr('hmt.offline.invalid')
+   }
+  }
+  offlineActions.append(prepBtn,dlBtn,shareBtn,button(tr('hmt.offline.import'),()=>importInput.click()))
+  offlineBox.append(importInput,offlineActions,offlineNote)
+  settings.append(offlineBox)
  }
  if(!demo){
   const formatBox=el('details'),formatSummary=el('summary',tr('hmt.formats.title'))
@@ -514,7 +624,7 @@ function install(demo){
   async function openDiagnosticDialog(){
    const opener=document.activeElement
    const reportText=await buildDiagnosticReport({
-    ctx:host,win:window,doc:document,extensionVersion:'1.2',hmtMetrics:collectMetrics()
+    ctx:host,win:window,doc:document,extensionVersion:'1.3',hmtMetrics:collectMetrics()
    })
    if(diagDisposed)return
    activeDialog?.remove()
@@ -633,6 +743,21 @@ function install(demo){
    for(const [name,page] of Object.entries(pages))page?.onVisibilityChange?.(name===key)
   }
  })
+ function applyThemeSurface(){
+  const root=document.querySelector('.hmt-watch')
+  if(!root)return
+  const css=getComputedStyle(root)
+  const bgColor=css.getPropertyValue('--SmartThemeBlurTintColor').trim()||'#171717'
+  const fgColor=css.getPropertyValue('--SmartThemeBodyColor').trim()||'#f2f2f2'
+  const surface=resolveThemeSurface({bgColor,fgColor,minAlpha:0.92,clampedAlpha:0.94,minContrast:4.6,doc:document})
+  root.style.setProperty('--watch-bg',surface.bgRgba)
+  root.style.setProperty('--edge',surface.borderRgba)
+  for(const name of ['BodyColor','QuoteColor','EmColor'])root.style.setProperty('--watch-'+name,surface.fgRgba)
+ }
+ if(!demo){
+  applyThemeSurface()
+  listen('THEME_UPDATED',applyThemeSurface)
+ }
  if(sync){
   let state={}
   let activeChatScope=live().getCurrentChatId()

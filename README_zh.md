@@ -4,9 +4,16 @@
 
 话梅糖是 SillyTavern 里的小手机。平时它收在屏幕角落，显示角色头像和时间。正文里出现发给你的消息时，表盘会显示来信，点一下就能进入对应会话。想继续看剧情，收起手机就好。
 
-当前版本为 **1.2**。
+当前版本为 **1.3**。
 
 每次更新版本号增加 0.1，只保留一位小数，不加后缀。例如 0.2 → 0.3 → 0.4，0.9 之后为 1.0。
+
+## 1.3 更新说明
+
+- **OPML 2.0 / RSS 安全解析与三层无代理降级**：支持 BOM/GBK 嗅探、`OPML ≤ 2 MB` / `RSS ≤ 5 MB` 闸门、拒绝 `<!ENTITY`/`DOCTYPE SYSTEM`、摘要去标签防资源预加载与 XSS、`<enclosure>`→Atom→`<media:content>` 选流及 `<itunes:duration>` 归一；导入按「直拉 RSS → Apple iTunes 索引 → 外链收藏卡」三层合规降级。
+- **`--SmartTheme*` 视觉防污染升级**：离屏 `1x1 Canvas` sRGB 归一化（兼容 `color-mix()`/`oklch()`），透明/低 alpha 主题强制抬升至 `0.94` 并守卫 WCAG 2.1（`>= 4.6:1` 裕度），监听 `THEME_UPDATED` 自动重算；移除 `:where()` 与 `rem` 依赖，重置 `text-shadow`，移动端及拖拽态禁用 `backdrop-filter`。
+- **单 `<audio>` 双轨睡眠定时器**：支持 `15/30/60 分钟` 与「播完本集」，持久化绝对墙钟 `deadlineMs`，`timeupdate` + `setTimeout` + `visibilitychange` + `ended` 防漂移；异步检测 `.volume` 可写性（iOS 自动降级直接停播）。
+- **两步式纯 `.json` 离线全量备份与幂等分片合并**：默认排除本地大体积 BGM 二进制；两步导出规避 5 秒手势超时，60 秒延迟释放 Blob URL；导入校验 `<= 20 MB` / `<= 16` 层嵌套 / `reviver` 剔除原型污染 / 白名单字段映射，支持干跑预览与按主键 `updatedAt` 幂等合并。
 
 ## 1.2 更新说明
 

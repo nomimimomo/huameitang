@@ -171,6 +171,22 @@ const messages = {
     'hmt.clean.partial': ["部分数据未能清空，请关闭其他酒馆标签页后重试","Some data could not be cleared. Close other SillyTavern tabs and retry."],
     'hmt.pwa.restored': ["检测到主屏幕独立模式，已自动从服务端快照恢复 ${0} 条信件","Restored ${0} letters from server snapshot in standalone PWA mode"],
     'hmt.pwa.bgmHint': ["主屏幕与 Safari 浏览器存储相互独立，本机 BGM 需单独重新导入","Home Screen PWA storage is isolated from Safari. Local BGM files must be imported separately."],
+    'hmt.sleep.title': ["睡眠定时","Sleep timer"],
+    'hmt.sleep.off': ["关定时","Timer off"],
+    'hmt.sleep.end': ["播完本集","End of episode"],
+    'hmt.sleep.active': ["将于约 ${0} 分钟后停止播放","Stops playback in about ${0} min"],
+    'hmt.sleep.activeEnd': ["将于本集播完后停止播放","Stops when this episode ends"],
+    'hmt.opml.import': ["导入 OPML","Import OPML"],
+    'hmt.opml.export': ["导出 OPML","Export OPML"],
+    'hmt.opml.result': ["OPML 已导入：直连 ${0}，iTunes 匹配 ${1}，外链收藏 ${2}","OPML imported: ${0} direct, ${1} via iTunes, ${2} external bookmarks"],
+    'hmt.opml.failed': ["OPML 解析或导出失败，请检查文件格式与大小（≤2 MB）","OPML import/export failed. Check XML format and size (<=2 MB)."],
+    'hmt.offline.prepare': ["生成离线备份","Prepare backup"],
+    'hmt.offline.download': ["下载 JSON","Download JSON"],
+    'hmt.offline.share': ["系统分享","Share file"],
+    'hmt.offline.import': ["导入离线备份","Import backup"],
+    'hmt.offline.confirm': ["确认合并离线备份？（新增 ${0}，更新 ${1}，跳过 ${2}）","Merge offline backup? (Add ${0}, update ${1}, skip ${2})"],
+    'hmt.offline.done': ["离线备份合并完成（共写入 ${0} 批）","Offline backup merged (${0} batches written)"],
+    'hmt.offline.invalid': ["备份文件无效或操作失败，请检查文件格式与大小（≤20 MB）","Invalid backup file or action failed. Check JSON format and size (<=20 MB)."],
 };
 
 /** Pass the host context or null. Re-read the locale on each call for live switches. */

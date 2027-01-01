@@ -12,7 +12,7 @@ test('0.7 manifest, README and new media i18n keys stay aligned', () => {
     const readme = read('README_zh.md')
     const zh = JSON.parse(read('i18n/zh-cn.json'))
     const en = JSON.parse(read('i18n/en.json'))
-    assert.equal(manifest.version, '1.2')
+    assert.equal(manifest.version, '1.3')
     assert.equal(manifest.display_name, '话梅糖')
     assert.match(readme, /当前版本为 \*\*1\.1\*\*/)
     assert.match(readme, /## 0\.7 更新说明/)

@@ -169,5 +169,21 @@
   "hmt.clean.done": "已清空全部本地与备份数据",
   "hmt.clean.partial": "部分数据未能清空，请关闭其他酒馆标签页后重试",
   "hmt.pwa.restored": "检测到主屏幕独立模式，已自动从服务端快照恢复 ${0} 条信件",
-  "hmt.pwa.bgmHint": "主屏幕与 Safari 浏览器存储相互独立，本机 BGM 需单独重新导入"
+  "hmt.pwa.bgmHint": "主屏幕与 Safari 浏览器存储相互独立，本机 BGM 需单独重新导入",
+  "hmt.sleep.title": "睡眠定时",
+  "hmt.sleep.off": "关定时",
+  "hmt.sleep.end": "播完本集",
+  "hmt.sleep.active": "将于约 ${0} 分钟后停止播放",
+  "hmt.sleep.activeEnd": "将于本集播完后停止播放",
+  "hmt.opml.import": "导入 OPML",
+  "hmt.opml.export": "导出 OPML",
+  "hmt.opml.result": "OPML 已导入：直连 ${0}，iTunes 匹配 ${1}，外链收藏 ${2}",
+  "hmt.opml.failed": "OPML 解析或导出失败，请检查文件格式与大小（≤2 MB）",
+  "hmt.offline.prepare": "生成离线备份",
+  "hmt.offline.download": "下载 JSON",
+  "hmt.offline.share": "系统分享",
+  "hmt.offline.import": "导入离线备份",
+  "hmt.offline.confirm": "确认合并离线备份？（新增 ${0}，更新 ${1}，跳过 ${2}）",
+  "hmt.offline.done": "离线备份合并完成（共写入 ${0} 批）",
+  "hmt.offline.invalid": "备份文件无效或操作失败，请检查文件格式与大小（≤20 MB）"
 }

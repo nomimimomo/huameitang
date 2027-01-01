@@ -3,6 +3,8 @@ import { createPodcastBgmStore, PODCAST_RATES } from './podcast-bgm-store.mjs';
 import { createPodcastSearch } from './podcast-search.mjs';
 import { createLocalAudioRegistry, LOCAL_AUDIO_ACCEPT, LEGACY_IOS_RISKY_EXTENSIONS, isSupportedLocalAudioFile, probeAudioDurations } from './local-audio-registry.mjs';
 import { createBgmIdbStore, TOTAL_BGM_CAP } from './bgm-idb-store.mjs';
+import { SLEEP_TIMER_PRESETS, createSleepTimer, probeWritableVolume } from './sleep-timer.mjs';
+import { parseOpml, exportOpml, resolveOpmlFeeds } from './opml-rss-parser.mjs';
 import { translate } from './i18n.mjs';
 
 function make(tag, text) {
@@ -83,6 +85,11 @@ export function mountPodcastBgm({
     const localExts = new Map();
     const bgmMeta = new Map();
     let idbPlaybackUrl = '';
+    const opmlRevokeTimers = new Map();
+    let volumeWritable = false;
+    void probeWritableVolume(audio).then(ok => {
+        if (!disposed) volumeWritable = ok;
+    });
 
     function releaseIdbPlaybackUrl() {
         if (!idbPlaybackUrl) return;
@@ -175,12 +182,45 @@ export function mountPodcastBgm({
     podcastBack.disabled = true;
     podcastFwd.disabled = true;
 
+    const sleepStatus = make('small', '');
+    sleepStatus.setAttribute('role', 'status');
+    const sleepRow = make('div');
+    sleepRow.className = 'hmt-media-row hmt-sleep-row';
+    const sleepTimer = createSleepTimer({
+        audio,
+        doc: document,
+        isVolumeWritable: () => volumeWritable,
+        onExpire: () => {
+            audioSession?.setPauseReason?.('USER_PAUSE');
+            syncUi();
+        },
+        onStateChange: st => renderSleepBar(st),
+    });
+    function renderSleepBar(st = sleepTimer.getState()) {
+        if (st.mode === 'end_of_episode') {
+            sleepStatus.textContent = tr('hmt.sleep.activeEnd');
+        } else if (st.mode === 'time') {
+            const mins = Math.max(1, Math.ceil((st.remainingMs ?? 0) / 60000));
+            sleepStatus.textContent = tr('hmt.sleep.active', mins);
+        } else {
+            sleepStatus.textContent = '';
+        }
+    }
+    sleepRow.append(
+        ...SLEEP_TIMER_PRESETS.filter(m => m !== 45).map(m =>
+            btn(`${m}m`, () => sleepTimer.setMinutes(m)),
+        ),
+        btn(tr('hmt.sleep.end'), () => sleepTimer.setEndOfEpisode()),
+        btn(tr('hmt.sleep.off'), () => sleepTimer.cancel()),
+    );
+    renderSleepBar();
+
     const podcastCard = make('div');
     podcastCard.className = 'hmt-media-card';
     const podcastControls = make('div');
     podcastControls.className = 'hmt-media-row';
     podcastControls.append(podcastBack, podcastToggle, podcastFwd, rateBtn, podcastStop);
-    podcastCard.append(podcastTitle, podcastTime, podcastSeek, podcastControls, podcastStatus);
+    podcastCard.append(podcastTitle, podcastTime, podcastSeek, podcastControls, sleepRow, sleepStatus, podcastStatus);
 
     // Unified search or HTTPS link input (E1 + E2)
     const epTitleInput = make('input');
@@ -322,12 +362,86 @@ export function mountPodcastBgm({
         else void runSearch();
     });
 
+    const opmlInput = make('input');
+    opmlInput.type = 'file';
+    opmlInput.accept = '.opml,.xml,text/xml,application/xml';
+    opmlInput.hidden = true;
+    opmlInput.setAttribute('aria-label', tr('hmt.opml.import'));
+    opmlInput.addEventListener('change', async () => {
+        const file = opmlInput.files?.[0];
+        opmlInput.value = '';
+        if (!file) return;
+        try {
+            const buf = await file.arrayBuffer();
+            const feeds = parseOpml(buf);
+            if (!feeds.length) {
+                podcastStatus.textContent = tr('hmt.opml.failed');
+                return;
+            }
+            const resolved = await resolveOpmlFeeds(feeds, {
+                searchItunes: async feed => podcastSearch.search?.(feed.title, { country: 'cn' }),
+                concurrency: 2,
+            });
+            if (disposed) return;
+            let directCount = 0;
+            let itunesCount = 0;
+            let externalCount = 0;
+            for (const entry of resolved) {
+                if (entry.status === 'direct' && entry.episodes?.[0]?.audioUrl) {
+                    directCount++;
+                    store.addEpisode({ title: entry.episodes[0].title || entry.title, url: entry.episodes[0].audioUrl, mode: 'direct' });
+                } else if (entry.status === 'itunes' && entry.episodes?.[0]?.audioUrl) {
+                    itunesCount++;
+                    store.addEpisode({ title: entry.episodes[0].title || entry.title, url: entry.episodes[0].audioUrl, mode: 'direct' });
+                } else {
+                    externalCount++;
+                    const targetUrl = entry.htmlUrl || entry.xmlUrl;
+                    if (targetUrl) {
+                        store.addEpisode({ title: entry.title, url: targetUrl, mode: 'external', externalUrl: targetUrl });
+                    }
+                }
+            }
+            podcastStatus.textContent = tr('hmt.opml.result', directCount, itunesCount, externalCount);
+            renderEpisodes();
+        } catch {
+            if (!disposed) podcastStatus.textContent = tr('hmt.opml.failed');
+        }
+    });
+    const opmlRow = make('div');
+    opmlRow.className = 'hmt-media-row';
+    opmlRow.append(
+        opmlInput,
+        btn(tr('hmt.opml.import'), () => opmlInput.click()),
+        btn(tr('hmt.opml.export'), () => {
+            try {
+                const feeds = store.listEpisodes()
+                    .map(ep => ({ title: ep.title, xmlUrl: ep.url, htmlUrl: ep.externalUrl || ep.url }))
+                    .filter(f => /^https?:/i.test(f.xmlUrl));
+                const xml = exportOpml(feeds);
+                const blob = new Blob([xml], { type: 'text/xml;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = make('a');
+                a.href = url;
+                a.download = 'huameitang-podcasts.opml';
+                document.body?.appendChild(a);
+                try { a.click(); } finally { a.remove?.(); }
+                const timer = setTimeout(() => {
+                    opmlRevokeTimers.delete(url);
+                    try { URL.revokeObjectURL(url); } catch {}
+                }, 60_000);
+                opmlRevokeTimers.set(url, timer);
+            } catch {
+                podcastStatus.textContent = tr('hmt.opml.failed');
+            }
+        }),
+    );
+
     epActions.append(
         btn(tr('hmt.media.search'), () => void runSearch()),
         btn(tr('hmt.media.addLink'), addPodcastLink),
     );
     epForm.append(epTitleInput, epQueryInput, epActions, searchResultsBox);
-    podcastRoot.append(podcastCard, epForm, epList, btn(tr('hmt.media.clearPodcast'), () => {
+    podcastRoot.append(podcastCard, epForm, opmlRow, epList, btn(tr('hmt.media.clearPodcast'), () => {
         if (audioSession?.getState().owner === 'podcast') stopOwner('podcast');
         store.clearEpisodes();
         renderEpisodes();
@@ -988,8 +1102,12 @@ export function mountPodcastBgm({
         syncUi();
     }
 
-    function onEnded() {
+    function onEnded(event) {
         if (disposed) return;
+        if (sleepTimer.shouldPreventAutoNext(event)) {
+            syncUi();
+            return;
+        }
         const st = audioSession?.getState();
         if (st?.owner === 'bgm' && st.requestId === lastRequestId) {
             const next = store.pickNextBgm(activeBgmId, 1, Math.random, playingPlaylistId);
@@ -1110,6 +1228,12 @@ export function mountPodcastBgm({
             audio.removeEventListener('ended', onEnded);
             audio.removeEventListener('error', onError);
             releaseIdbPlaybackUrl();
+            for (const [url, timer] of opmlRevokeTimers) {
+                clearTimeout(timer);
+                try { URL.revokeObjectURL(url); } catch {}
+            }
+            opmlRevokeTimers.clear();
+            sleepTimer.dispose();
             podcastSearch.dispose();
             localExts.clear();
             bgmMeta.clear();

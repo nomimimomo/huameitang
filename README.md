@@ -4,7 +4,7 @@
 
 A lightweight companion watch-and-phone extension for SillyTavern (minimum client `1.13.4`, compatible with `1.20.1+`). Collapsed, it sits in the corner as a watch face showing playback status or the active character avatar and time, popping up incoming message previews without stealing `#send_textarea` focus or pausing audio.
 
-Current version: **1.2**.
+Current version: **1.3**.
 
 ## Installation
 
@@ -16,13 +16,13 @@ Install through SillyTavern (**do not manually unpack a ZIP**):
 
 ## Key Features
 
-- **Watch Face & Adaptive UI**: Theme-adaptive colors from `--SmartTheme*` with a 4.5:1 contrast guard, 24/16/8/4px spacing, mobile gesture sheets (half/full/collapsed) and 16px edge snapping, bilingual `zh-CN` / `en` interface, `prefers-reduced-motion` support, and safe-area insets.
+- **Watch Face & Adaptive UI**: Theme-adaptive colors from `--SmartTheme*` with offscreen Canvas sRGB normalization and a 4.6:1 contrast guard (`>=0.92` opacity clamp, no `@layer` / `rem` pollution, mobile `backdrop-filter` disabled), 24/16/8/4px spacing, mobile gesture sheets (half/full/collapsed) and 16px edge snapping, bilingual `zh-CN` / `en` interface, `prefers-reduced-motion` support, and safe-area insets.
 - **Non-Destructive Message Sync**: Automatically parses incoming character messages with recipient whitelisting and group chat isolation (`original_avatar` + `groupId`), never writing to `chat[i].mes` or `chat[i].extra`. Includes auto-yield for third-party phone/iframe extensions (including JS-Slash-Runner v4.13.2 `.TH-streaming`), expanded community exclusion tags, and optional zero-ReDoS declarative custom format packs.
-- **Storage & Multi-Tab Coordination**: Native IndexedDB storage with capped lightweight `localStorage` mirror, optional manual `/api/files` server snapshot backup, `BroadcastChannel` + `storage` fallback bus (`hmt_sync_v1`), audio mutual exclusion across tabs, and safe `visibilitychange` flushing (no `readwrite` IDB transactions in `pagehide`).
+- **Storage & Multi-Tab Coordination**: Native IndexedDB storage with capped lightweight `localStorage` mirror, optional manual `/api/files` server snapshot backup, two-step offline `.json` backup/restore (excludes local audio blobs, prototype-pollution & depth guard, idempotent batched merge), `BroadcastChannel` + `storage` fallback bus (`hmt_sync_v1`), audio mutual exclusion across tabs, and safe `visibilitychange` flushing (no `readwrite` IDB transactions in `pagehide`).
 - **Independent Character Chat & AU Worldbooks**: Streaming responses with isolated stop controls via `ConnectionManagerRequestService` (never switches your main connection), plus safe 39-field AU worldbook drafting (`constant` / `vectorized` mutual exclusion).
 - **Single-`<audio>` Listen Together / Podcast / BGM**:
   - **Listen Together**: Same-origin Rainday music integration with optional character song reactions.
-  - **Podcast**: Public Apple iTunes Search & Lookup (no key, no RSS fetching, rate-limited with session cache), HTTPS direct-link validation (private/`::ffff:`/credentials blocked, signed URLs session-only), platform & short-link safe external open (Apple Podcasts, Xiaoyuzhou, Ximalaya, Spotify), `0.75–2x` playback speed with pitch preservation, VOD capability probing, and event-driven resume bookmarks.
+  - **Podcast**: Public Apple iTunes Search & Lookup (no key, no RSS fetching during search, rate-limited with session cache), HTTPS direct-link validation (private/`::ffff:`/credentials blocked, signed URLs session-only), platform & short-link safe external open (Apple Podcasts, Xiaoyuzhou, Ximalaya, Spotify), `0.75–2x` playback speed with pitch preservation, VOD capability probing, event-driven resume bookmarks, dual-track sleep timer (time/end-of-episode with safe volume fade fallback), and OPML 2.0 import/export with XML safety gates and 3-tier proxy-free fallback.
   - **BGM**: Multi-file local audio import (pure extension `accept`, isolated session-only `mintedBlobUrls` registry), scene playlists, loop/single/shuffle modes, and progress seeking.
 - **Reading Helpers & Diagnostics**: `#tts_audio` audio ducking (pause-and-resume for podcasts and read-only volumes), offline message search/highlight/pin/Markdown export, configurable toggle shortcuts (`Alt+Shift+H` default preset to avoid `Alt+Shift+P` conflicts) + trusted-only `Esc` arbitration with CJK IME send guard, SillyTavern Slash commands (`/hmt-open`, `/hmt-unread`, `/hmt-bgm`), native `manifest.hooks.clean` cleanup with `/api/files/delete` and manual fallback button, mobile audio interruption guard + standalone PWA server snapshot recovery, opt-in background title/desktop unread notifications, and a redacted diagnostic report dialog.
 

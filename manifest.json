@@ -5,7 +5,7 @@
   "js": "index.js",
   "css": "watch-shell.css",
   "author": "Ame",
-  "version": "1.2",
+  "version": "1.3",
   "homePage": "https://github.com/nomimimomo/huameitang",
   "i18n": { "zh-cn": "i18n/zh-cn.json", "en": "i18n/en.json" },
   "generate_interceptor": "huameitangGenerateInterceptor",
