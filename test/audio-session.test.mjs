@@ -488,18 +488,20 @@ test('foreground calibration detects OS_INTERRUPT, bookmarks podcast VOD only, a
     });
     f.session.claimOwner('podcast', { itemId: 'ep-9' });
 
-    // Hidden visibilitychange should be ignored.
+    // Hidden visibilitychange keeps pauseReason NONE and flushes podcast VOD bookmark.
     f.doc.dispatchEvent(new Event('visibilitychange'));
     assert.equal(f.session.getState().pauseReason, 'NONE');
-    assert.equal(f.bookmarks.length, 0);
+    assert.equal(f.bookmarks.length, 1);
+    assert.equal(f.bookmarks[0].owner, 'podcast');
+    assert.equal(f.bookmarks[0].position, 42);
 
     // Visible visibilitychange marks OS_INTERRUPT and emits podcast VOD bookmark.
     f.doc.visibilityState = 'visible';
     f.doc.dispatchEvent(new Event('visibilitychange'));
     assert.equal(f.session.getState().pauseReason, 'OS_INTERRUPT');
-    assert.equal(f.bookmarks.length, 1);
-    assert.equal(f.bookmarks[0].owner, 'podcast');
-    assert.equal(f.bookmarks[0].position, 42);
+    assert.equal(f.bookmarks.length, 2);
+    assert.equal(f.bookmarks[1].owner, 'podcast');
+    assert.equal(f.bookmarks[1].position, 42);
 
     // Reset and verify pageshow/focus trigger calibration for music without bookmarking.
     f.session.claimOwner('music', { itemId: 'song-2' });

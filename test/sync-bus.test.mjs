@@ -203,6 +203,7 @@ test('onDirty passes scopes and entries, mode reports transport, storage errors 
             {scope: 'pin', key: 'chat-2', rev: 3},
         ],
     }]);
+    t.mock.timers.reset();
 
     const win = new EventTarget();
     const doc = new EventTarget();

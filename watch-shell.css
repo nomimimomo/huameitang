@@ -341,3 +341,272 @@ dialog.hmt-dialog button {
         scroll-behavior: auto !important;
     }
 }
+
+
+/* ===== 1.4 phone skin =====
+   Layout geometry (24 / 16 / 8 / 4px, face sizes, nav 52px, control heights) is owned by the rules above.
+   Everything below only re-skins: radii, fills, rings, type and a few decorative pseudo-elements.
+   Monochrome on purpose: the only guaranteed-contrast pair is --ink on --watch-bg. */
+.hmt-watch {
+    --soft: rgba(128,128,128,0.10);
+    --soft-2: rgba(128,128,128,0.18);
+    --line: rgba(128,128,128,0.28);
+    --muted: var(--ink); /* no tinted text: only --ink on --watch-bg is contrast-guarded */
+    --bezel: #808080;
+    --sheet: var(--watch-bg);
+}
+@supports (color: color-mix(in srgb, red, blue)) {
+    .hmt-watch {
+        --soft: color-mix(in srgb, var(--ink) 7%, transparent);
+        --soft-2: color-mix(in srgb, var(--ink) 14%, transparent);
+        --line: color-mix(in srgb, var(--ink) 16%, transparent);
+        --bezel: color-mix(in srgb, var(--ink) 16%, var(--watch-bg));
+        --sheet: linear-gradient(180deg, color-mix(in srgb, var(--ink) 4%, var(--watch-bg)), var(--watch-bg) 160px);
+    }
+}
+.hmt-watch { -webkit-font-smoothing: antialiased; }
+.hmt-watch button { transition: background-color .15s, box-shadow .15s, opacity .15s; }
+.hmt-watch button:disabled { text-decoration: none; opacity: .45; }
+
+/* Watch face: Apple Watch look. Black-glass screen inside a metal case with crown + side button.
+   Idle state (no music, no notice) is a true squircle watch with band stubs; music/notice states stay wide capsules. */
+.hmt-watch > .hmt-face {
+    --case: #8e8e93;
+    --case-edge: rgba(0,0,0,0.38);
+    border-radius: 22px;
+    background: var(--sheet);
+    background-color: var(--watch-bg);
+    box-shadow:
+        inset 0 0 0 2px rgba(0,0,0,0.30),
+        inset 0 0 0 3px rgba(255,255,255,0.05),
+        0 0 0 3px var(--case),
+        0 0 0 4px var(--case-edge),
+        0 12px 28px rgba(0,0,0,0.45);
+}
+/* digital crown */
+.hmt-watch > .hmt-face::after {
+    content: "";
+    position: absolute;
+    right: -9px;
+    top: 20%;
+    width: 6px;
+    height: 30%;
+    border-radius: 3px;
+    background: repeating-linear-gradient(0deg, #9a9aa0 0 2px, #6c6c72 2px 3px);
+    box-shadow: 0 0 0 1px var(--case-edge);
+    pointer-events: none;
+}
+/* side button */
+.hmt-watch > .hmt-face::before {
+    content: "";
+    position: absolute;
+    right: -7px;
+    top: 62%;
+    width: 4px;
+    height: 16%;
+    border-radius: 2px;
+    background: var(--case);
+    box-shadow: 0 0 0 1px var(--case-edge);
+    pointer-events: none;
+}
+.hmt-watch .hmt-face:not(.notice):has(> button:nth-child(2)[hidden]) {
+    width: 60px;
+    height: 68px;
+    padding: 4px;
+    flex-direction: column;
+    justify-content: center;
+    border-radius: 20px;
+    box-shadow:
+        inset 0 0 0 2px rgba(0,0,0,0.30),
+        inset 0 0 0 3px rgba(255,255,255,0.05),
+        0 0 0 3px var(--case),
+        0 0 0 4px var(--case-edge),
+        0 -26px 0 -10px var(--bezel),
+        0 26px 0 -10px var(--bezel),
+        0 12px 28px rgba(0,0,0,0.45);
+}
+.hmt-watch .hmt-face:not(.notice):has(> button:nth-child(2)[hidden]) > button:first-child {
+    flex: none;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 2px;
+    font-size: 16px;
+    line-height: 18px;
+    letter-spacing: 0.02em;
+}
+.hmt-watch .hmt-face:not(.notice):has(> button:nth-child(2)[hidden]) > button:first-child:is(:hover, :focus-visible) { box-shadow: none; }
+.hmt-watch .hmt-face > button { border-radius: 18px; }
+.hmt-watch .hmt-face > button:first-child { font-weight: 600; font-variant-numeric: tabular-nums; }
+.hmt-watch .hmt-face button:first-child span:first-child { box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; }
+.hmt-watch .hmt-face > button:nth-child(3) strong { font-size: 13px; line-height: 16px; }
+.hmt-watch .hmt-face > button:nth-child(3) span { font-size: 12px; line-height: 16px; color: var(--muted); }
+.hmt-watch .hmt-face > button:nth-child(2) { background: var(--soft-2); border-radius: 50%; flex: none; }
+.hmt-watch .hmt-count {
+    font-weight: 700;
+    box-shadow: 0 0 0 3px var(--watch-bg), 0 4px 12px #0004;
+}
+
+/* Sheet / phone body */
+.hmt-watch > section {
+    border-radius: 28px;
+    background: var(--sheet);
+    background-color: var(--watch-bg);
+    box-shadow: inset 0 0 0 1px var(--line), 0 24px 64px #0006;
+    overflow: hidden;
+    animation: hmt-fade .18s ease-out;
+}
+@keyframes hmt-fade { from { opacity: 0; } to { opacity: 1; } }
+.hmt-watch > section[hidden] { animation: none; }
+@media (min-width: 641px) {
+    .hmt-watch > section { box-shadow: inset 0 0 0 1px var(--line), 0 0 0 6px var(--bezel), 0 24px 64px #0006; }
+    .hmt-watch > section::before {
+        content: "";
+        position: absolute;
+        top: 8px;
+        left: 50%;
+        width: 56px;
+        height: 5px;
+        margin-left: -28px;
+        border-radius: 3px;
+        background: var(--soft-2);
+        pointer-events: none;
+    }
+}
+@media (max-width: 640px) {
+    .hmt-watch > section:not([hidden]) { border-radius: 28px 28px 0 0; box-shadow: inset 0 1px 0 var(--line), 0 -12px 40px #0005; }
+    .hmt-watch > .hmt-mask:not([hidden]) { background: rgba(0,0,0,0.32); }
+    .hmt-watch .hmt-handle::before { background: var(--soft-2); }
+}
+
+/* Header: iOS-style bar */
+.hmt-watch header strong { font-size: 17px; font-weight: 600; text-align: center; }
+.hmt-watch header button {
+    padding: 0 12px;
+    border-radius: 18px;
+    background: var(--soft);
+    font-size: 13px;
+    font-weight: 600;
+}
+.hmt-watch header button:is(:hover, :focus-visible) { background: var(--soft-2); }
+
+/* Tab bar: segmented track + raised active chip */
+.hmt-watch nav { gap: 4px; padding-inline: 8px; border-radius: 26px; background: var(--soft); }
+.hmt-watch nav button { font-size: 14px; font-weight: 500; color: var(--muted); }
+.hmt-watch nav button:hover { box-shadow: none; background: var(--soft); }
+.hmt-watch nav button:focus-visible { box-shadow: inset 0 0 0 2px var(--ink); }
+.hmt-watch nav button[aria-current=true] {
+    color: var(--ink);
+    font-weight: 700;
+    background: var(--watch-bg);
+    box-shadow: 0 1px 4px #0003, inset 0 0 0 1px var(--line);
+}
+
+/* Home: inset grouped list with icon tiles and chevrons */
+.hmt-watch .hmt-feed div.hmt-home {
+    padding: 4px 16px;
+    border: none;
+    border-radius: 20px;
+    background: var(--soft);
+}
+.hmt-watch .hmt-feed .hmt-home button {
+    gap: 12px;
+    min-height: 56px;
+    font-size: 16px;
+    font-weight: 500;
+    text-align: start;
+}
+.hmt-watch .hmt-feed .hmt-home button::before {
+    content: "\2709";
+    content: "\2709" / "";
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: var(--soft-2);
+    font-size: 15px;
+    line-height: 1;
+}
+.hmt-watch .hmt-feed .hmt-home button:not([data-conv]):nth-child(2)::before { content: "\263A"; content: "\263A" / ""; }
+.hmt-watch .hmt-feed .hmt-home button:not([data-conv]):nth-child(3)::before { content: "\2699"; content: "\2699" / ""; }
+.hmt-watch .hmt-feed .hmt-home button::after {
+    content: "\203A";
+    content: "\203A" / "";
+    margin-inline-start: auto;
+    padding-inline-start: 8px;
+    color: var(--muted);
+    font-size: 22px;
+    line-height: 1;
+}
+.hmt-watch .hmt-feed .hmt-home button + button { border-top-color: var(--line); }
+
+/* Controls inside pages: borderless soft fills */
+.hmt-watch .hmt-feed :is(input:not([type=checkbox]), select, button, summary) {
+    border-color: transparent;
+    border-radius: 12px;
+    background: var(--soft);
+    min-height: 40px;
+}
+.hmt-watch .hmt-feed :is(input:not([type=checkbox]), select, button, summary):is(:hover, :focus-visible) { background: var(--soft-2); }
+.hmt-watch .hmt-feed button:is(:hover, :focus-visible), .hmt-watch .hmt-feed > button { box-shadow: none; }
+.hmt-watch .hmt-feed button:focus-visible,
+.hmt-watch .hmt-feed :is(input, select, textarea, summary):focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.hmt-watch .hmt-feed .hmt-home button { background: transparent; border-radius: 0; }
+.hmt-watch .hmt-feed .hmt-home button:is(:hover, :focus-visible) { background: transparent; }
+.hmt-watch .hmt-feed :is(.pl-card, .hmt-media-card) { padding: 16px; border-radius: 20px; background: var(--soft); }
+.hmt-watch .hmt-feed .hmt-nowbar { border: none; border-radius: 16px; background: var(--soft); padding: 8px 8px 8px 16px; }
+.hmt-watch .hmt-feed .hmt-nowbar button { background: transparent; }
+.hmt-watch .hmt-feed .hmt-subtabs { padding: 4px; border-radius: 24px; background: var(--soft); gap: 4px; }
+.hmt-watch .hmt-feed .hmt-subtabs button { border-radius: 20px; background: transparent; }
+.hmt-watch .hmt-feed .hmt-subtabs button[aria-pressed="true"] {
+    background: var(--watch-bg);
+    box-shadow: 0 1px 4px #0003, inset 0 0 0 1px var(--line);
+}
+.hmt-watch .hmt-feed .hmt-playlist-bar button[aria-pressed="true"],
+.hmt-settings .hmt-shortcut-row button[aria-pressed="true"] { background: var(--ink); color: var(--watch-bg); }
+.hmt-settings .hmt-shortcut-row button { border-color: transparent; border-radius: 12px; background: var(--soft); }
+.hmt-watch .hmt-feed .hmt-mail-tools input { border-radius: 20px; padding-inline: 16px; }
+.hmt-watch .hmt-feed .hmt-description, .hmt-watch .hmt-description { border-radius: 12px; border-color: var(--line); }
+.hmt-watch .hmt-feed iframe { border-radius: 16px; }
+.hmt-watch .hmt-feed { scrollbar-width: thin; scrollbar-color: var(--soft-2) transparent; }
+
+/* Conversation: message bubbles + compose bar */
+.hmt-watch article {
+    padding: 8px 16px;
+    border-radius: 20px 20px 20px 6px;
+    background: var(--soft);
+    font-size: 15px;
+    line-height: 22px;
+}
+.hmt-watch article strong { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); }
+.hmt-watch article.outgoing {
+    border-radius: 20px 20px 6px 20px;
+    background: var(--ink);
+    color: var(--watch-bg);
+}
+.hmt-watch article.outgoing :is(strong, .hmt-at, .hmt-money) { color: inherit; }
+.hmt-watch article.outgoing .hmt-quote { border-inline-start-color: currentColor; opacity: .8; }
+.hmt-watch article.outgoing .hmt-description { border-color: currentColor; }
+.hmt-watch article .hmt-quote { border-inline-start-width: 3px; border-radius: 1px; opacity: .8; }
+.hmt-watch article.hmt-system { font-size: 12px; line-height: 16px; padding: 4px 8px; background: transparent; }
+.hmt-watch .hmt-compose textarea {
+    padding: 8px 16px;
+    border-radius: 20px;
+    background: var(--soft);
+    box-shadow: inset 0 0 0 1px var(--line);
+    line-height: 24px;
+}
+.hmt-watch .hmt-compose textarea:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ink); }
+.hmt-watch .hmt-compose button { padding: 0 20px; min-height: 40px; border-radius: 20px; font-weight: 600; }
+.hmt-watch .hmt-compose button:is(:hover, :focus-visible) { box-shadow: none; opacity: .86; }
+.hmt-watch .hmt-compose button:disabled { opacity: .45; }
+
+/* Dialogs */
+dialog.hmt-dialog { border-radius: 24px; box-shadow: 0 24px 64px #0006; }
+dialog.hmt-dialog::backdrop { background: rgba(0,0,0,0.4); }
+dialog.hmt-dialog button { min-height: 40px; border-radius: 12px; }

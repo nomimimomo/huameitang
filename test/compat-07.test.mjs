@@ -162,5 +162,5 @@ test('watch-shell.css includes mobile scroll, viewport, z-index and 0.7 media ru
     ]) {
         assert.ok(css.includes(token), 'missing CSS token: ' + token);
     }
-    assert.doesNotMatch(css, /backdrop-filter/);
+    assert.doesNotMatch(css, /backdrop-filter\s*:(?!\s*none\b)/i);
 });

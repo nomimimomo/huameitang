@@ -12,7 +12,7 @@ test('0.9 manifest, README, privacy disclosure and .gitignore are present', () =
     const readmeZh = read('README_zh.md')
     assert.equal(manifest.version, '1.3')
     assert.equal(manifest.minimum_client_version, '1.13.4')
-    assert.match(readmeZh, /当前版本为 \*\*1\.1\*\*/)
+    assert.match(readmeZh, new RegExp('当前版本为 \\*\\*' + manifest.version.replace(/\./g, '\\.') + '\\*\\*'))
     assert.match(readmeZh, /## 0\.9 更新说明/)
     assert.match(readme, /## Privacy & Network Disclosure/)
     assert.equal(existsSync(new URL('../.gitignore', import.meta.url)), true)

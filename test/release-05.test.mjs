@@ -13,7 +13,7 @@ test('0.5 manifest, README and new i18n keys stay aligned',()=>{
  const en=JSON.parse(readFileSync(new URL('../i18n/en.json',import.meta.url),'utf8'))
  assert.equal(manifest.version,'1.3')
  assert.equal(manifest.display_name,'话梅糖')
- assert.match(readme,/当前版本为 \*\*1\.1\*\*/)
+ assert.match(readme,new RegExp('当前版本为 \\*\\*'+manifest.version.replace(/\./g,'\\.')+'\\*\\*'))
  for(const key of ['hmt.settings.duck','hmt.settings.shortcut','hmt.mail.search','hmt.mail.menu','hmt.mail.pin','hmt.mail.unpin','hmt.mail.export','hmt.mail.floor','hmt.mail.missing','hmt.mail.empty']){
   assert.equal(translate({getCurrentLocale:()=>'zh-cn'},key),zh[key])
   assert.equal(translate({getCurrentLocale:()=>'en'},key),en[key])
