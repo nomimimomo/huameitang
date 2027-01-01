@@ -27,6 +27,7 @@ import {BGM_DB_NAME} from './bgm-idb-store.mjs'
 import {runStandaloneRestore} from './standalone-restore.mjs'
 import {resolveThemeSurface} from './gestures-theme.mjs'
 import {createTwoStepExporter,parseAndValidateBackup,planBackupImport,applyBackupImport} from './offline-backup.mjs'
+import {createA11yAnnouncer,bindRovingTabindex,createFocusGuard} from './a11y-announcer.mjs'
 
 // No host context, preset, summary or model access in this local view.
 function mountSampleTalk(root,deps){
@@ -144,8 +145,12 @@ function install(demo){
   }
   return {name:c.groupId!=null?ch?.avatar:ch?.name||c.name2,avatar}
  }
- let mailbox,probe,syncBus,lastErrorCode=null,diagDisposed=false,activeDialog=null
+ let mailbox,probe,syncBus,lastErrorCode=null,diagDisposed=false,activeDialog=null,announcer=null
+ const focusGuard=createFocusGuard({doc:document})
  if(!demo){
+  announcer=createA11yAnnouncer({doc:document,root:document.body,formatIncoming:n=>tr('hmt.a11y.incoming',n)})
+  deps.announcer=announcer
+  cleanup.push(()=>announcer.dispose())
   navigator.storage?.persist?.().catch(()=>{})
   syncBus=createSyncBus({win:window,doc:document})
   cleanup.push(()=>{
@@ -624,7 +629,7 @@ function install(demo){
   async function openDiagnosticDialog(){
    const opener=document.activeElement
    const reportText=await buildDiagnosticReport({
-    ctx:host,win:window,doc:document,extensionVersion:'1.3',hmtMetrics:collectMetrics()
+    ctx:host,win:window,doc:document,extensionVersion:'1.4',hmtMetrics:collectMetrics()
    })
    if(diagDisposed)return
    activeDialog?.remove()
@@ -729,7 +734,7 @@ function install(demo){
    if(key==='role'){
     const row=page.querySelector('.hmt-compose')
     if(demo){row.hidden=true;pages.role=mountSampleTalk(list,deps)}
-    else pages.role=mountTalk(list,{connection:connections.talk,input:row.querySelector('textarea'),send:row.querySelector('button')})
+    else pages.role=mountTalk(list,{connection:connections.talk,input:row.querySelector('textarea'),send:row.querySelector('button'),announcer})
    }
    if(demo && key==='conversation')page.querySelector('.hmt-compose').hidden=true
    if(demo && ['conversation','create'].includes(key))list.append(el('p',tr('hmt.demo.only')))
@@ -757,6 +762,14 @@ function install(demo){
  if(!demo){
   applyThemeSurface()
   listen('THEME_UPDATED',applyThemeSurface)
+  const navEl=document.querySelector('.hmt-watch nav')
+  if(navEl){
+   const roving=bindRovingTabindex(navEl,{orientation:'horizontal'})
+   cleanup.push(()=>roving.dispose())
+  }
+  const origOpen=shell.open,origClose=shell.close
+  if(typeof origOpen==='function')shell.open=(...args)=>{focusGuard.capture();return origOpen(...args)}
+  if(typeof origClose==='function')shell.close=(...args)=>{const res=origClose(...args);focusGuard.restore(document.querySelector('.hmt-watch .hmt-face button'));return res}
  }
  if(sync){
   let state={}
@@ -775,8 +788,10 @@ function install(demo){
   if(deps.notifier){
    cleanup.push(sync.subscribe(event=>{
     const count=sync.getUnreadCount()
-    if(!event.silent&&event.added?.length)deps.notifier.notifyIncoming({unreadCount:count})
-    else deps.notifier.setUnreadCount(count)
+    if(!event.silent&&event.added?.length){
+     deps.notifier.notifyIncoming({unreadCount:count})
+     announcer?.queueIncoming(event.added.length)
+    }else deps.notifier.setUnreadCount(count)
    }))
   }
   const cmds=registerHuameitangCommands({

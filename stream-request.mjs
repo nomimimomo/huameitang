@@ -1,12 +1,14 @@
+import { extractStreamReasoning, stripStreamingThink } from './reasoning-guard.mjs';
+
 export function isAbort(err, signal) {
     return err?.name === 'AbortError' || err?.cause?.name === 'AbortError' || !!signal?.aborted;
 }
 
 export function formatRequestError(err, fallback = '请求失败') {
     if (typeof err === 'string' && err.trim()) return err.trim();
-    if (err instanceof Error && err.message?.trim()) return err.message.trim();
-    const nested = err?.error?.message ?? err?.message;
-    if (typeof nested === 'string' && nested.trim()) return nested.trim();
+    for (const message of [err?.cause?.error?.message, err?.cause?.message, err?.error?.message, err?.message]) {
+        if (typeof message === 'string' && message.trim()) return message.trim();
+    }
     return fallback;
 }
 
@@ -15,7 +17,22 @@ export function formatRequestError(err, fallback = '请求失败') {
 export async function runStreamRequest({ sendRequest, profileId, messages, maxTokens, signal, onUpdate, custom }) {
     let accText = '';
     let images = [];
-    const stopped = () => ({ aborted: true, text: accText });
+    let stateReasoning = '';
+    let reasoning = '';
+    let text = '';
+    const result = aborted => {
+        const snapshot = aborted ? { aborted, text } : { aborted, text, images };
+        // Preserve legacy enumerable keys for responses without reasoning.
+        if (reasoning) return { ...snapshot, reasoning };
+        return Object.defineProperty(snapshot, 'reasoning', { value: '' });
+    };
+    const stopped = () => result(true);
+    const update = streaming => {
+        const clean = stripStreamingThink(accText, { streaming });
+        text = clean.text;
+        reasoning = stateReasoning || clean.reasoning;
+        return reasoning ? onUpdate?.(text, images, { reasoning }) : onUpdate?.(text, images);
+    };
     if (signal?.aborted) return stopped();
 
     try {
@@ -27,18 +44,20 @@ export async function runStreamRequest({ sendRequest, profileId, messages, maxTo
                 accText = chunk?.text ?? accText;
                 const state = chunk?.state;
                 if (state) images = state.images ?? (state.image ? [state.image] : []);
-                await onUpdate?.(accText, images);
+                stateReasoning = extractStreamReasoning(chunk) || stateReasoning;
+                await update(true);
                 if (signal?.aborted) return stopped();
             }
         } else {
             accText = typeof res === 'string' ? res : res?.content ?? res?.text ?? '';
             const state = res?.state ?? res ?? {};
             images = state.images ?? (state.image ? [state.image] : []);
-            await onUpdate?.(accText, images);
+            stateReasoning = typeof res?.reasoning === 'string' ? res.reasoning : '';
+            await update(false);
         }
     } catch (err) {
         if (isAbort(err, signal)) return stopped();
         throw err;
     }
-    return signal?.aborted ? stopped() : { aborted: false, text: accText, images };
+    return result(!!signal?.aborted);
 }

@@ -1,4 +1,5 @@
 import {sensitive} from './server-backup.mjs';
+import {stripStreamingThink} from './reasoning-guard.mjs';
 // Pass a live context getter. Persist only the extension-owned per-chat state.
 export function createMail(getContext, states = new Map()) {
     let chatEpoch = 0, pending;
@@ -53,11 +54,12 @@ export function createMail(getContext, states = new Map()) {
                 signal: ac.signal, includePreset: false,
             });
             if (stale()) return 'stale';
-            const text = result?.content ?? result?.choices?.[0]?.message?.content ?? result?.choices?.[0]?.text;
-            if (typeof text !== 'string' || !text.trim()) return 'failed';
+            const rawText = result?.content ?? result?.choices?.[0]?.message?.content ?? result?.choices?.[0]?.text;
+            const text = typeof rawText === 'string' ? stripStreamingThink(rawText, { streaming: false }).text.trim() : '';
+            if (!text) return 'failed';
             if (stale()) return 'stale';
             // Synchronous commit to the phone store, never to chat.
-            onReply({ chatId: id, text: text.trim(), draft });
+            onReply({ chatId: id, text, draft });
             if (stale()) return 'stale';
             if (draft !== undefined && state(id).draft === draft) state(id).draft = '';
             return 'sent';

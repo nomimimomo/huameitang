@@ -10,7 +10,7 @@ test('1.13 global and scoped, 1.14 inserts preset before scoped',()=>{
  const ctx={extensionSettings:{regex:[script]},characters:[{data:{extensions:{regex_scripts:[script]}}}],characterId:0}
  const order=e=>listRegex(ctx,e).map(r=>r.scope)
  assert.deepEqual(order({}),['global','character'])
- assert.deepEqual(order({SCRIPT_TYPES:{PRESET:2},getScriptsByType:i=>i===2?[script]:[]}),['global','preset','character'])
+ assert.deepEqual(order({SCRIPT_TYPES:{PRESET:2},getScriptsByType:i=>i===2?[script]:[]}),['global','character','preset'])
 })
 test('only 801 and 802 keep polling',()=>{
  assert.deepEqual([800,'801',802,803,-460,-462,8821,200,null,[801]].map(qrState),

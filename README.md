@@ -4,7 +4,7 @@
 
 A lightweight companion watch-and-phone extension for SillyTavern (minimum client `1.13.4`, compatible with `1.20.1+`). Collapsed, it sits in the corner as a watch face showing playback status or the active character avatar and time, popping up incoming message previews without stealing `#send_textarea` focus or pausing audio.
 
-Current version: **1.3**.
+Current version: **1.4**.
 
 ## Installation
 
@@ -22,9 +22,9 @@ Install through SillyTavern (**do not manually unpack a ZIP**):
 - **Independent Character Chat & AU Worldbooks**: Streaming responses with isolated stop controls via `ConnectionManagerRequestService` (never switches your main connection), plus safe 39-field AU worldbook drafting (`constant` / `vectorized` mutual exclusion).
 - **Single-`<audio>` Listen Together / Podcast / BGM**:
   - **Listen Together**: Same-origin Rainday music integration with optional character song reactions.
-  - **Podcast**: Public Apple iTunes Search & Lookup (no key, no RSS fetching during search, rate-limited with session cache), HTTPS direct-link validation (private/`::ffff:`/credentials blocked, signed URLs session-only), platform & short-link safe external open (Apple Podcasts, Xiaoyuzhou, Ximalaya, Spotify), `0.75–2x` playback speed with pitch preservation, VOD capability probing, event-driven resume bookmarks, dual-track sleep timer (time/end-of-episode with safe volume fade fallback), and OPML 2.0 import/export with XML safety gates and 3-tier proxy-free fallback.
+  - **Podcast**: Public Apple iTunes Search & Lookup (no key, no RSS fetching during search, rate-limited with session cache), HTTPS direct-link validation (private/`::ffff:`/credentials blocked, signed URLs session-only), platform & short-link safe external open (Apple Podcasts, Xiaoyuzhou, Ximalaya, Spotify), `0.75–2x` playback speed with pitch preservation, VOD capability probing, event-driven resume bookmarks, dual-track sleep timer (time/end-of-episode with safe volume fade fallback), OPML 2.0 import/export with XML safety gates and 3-tier proxy-free fallback, and Podcasting 2.0 JSON / Podlove `<psc:chapters>` chapters with click-to-seek and opt-in cover reveal.
   - **BGM**: Multi-file local audio import (pure extension `accept`, isolated session-only `mintedBlobUrls` registry), scene playlists, loop/single/shuffle modes, and progress seeking.
-- **Reading Helpers & Diagnostics**: `#tts_audio` audio ducking (pause-and-resume for podcasts and read-only volumes), offline message search/highlight/pin/Markdown export, configurable toggle shortcuts (`Alt+Shift+H` default preset to avoid `Alt+Shift+P` conflicts) + trusted-only `Esc` arbitration with CJK IME send guard, SillyTavern Slash commands (`/hmt-open`, `/hmt-unread`, `/hmt-bgm`), native `manifest.hooks.clean` cleanup with `/api/files/delete` and manual fallback button, mobile audio interruption guard + standalone PWA server snapshot recovery, opt-in background title/desktop unread notifications, and a redacted diagnostic report dialog.
+- **Reading Helpers & Diagnostics**: `#tts_audio` audio ducking (pause-and-resume for podcasts and read-only volumes), offline message search/highlight/pin/Markdown export, configurable toggle shortcuts (`Alt+Shift+H` default preset to avoid `Alt+Shift+P` conflicts) + trusted-only `Esc` arbitration with CJK IME send guard, streaming `<think>` stripping + cross-version `AbortError` handling + local token estimation, zero-side-effect regex preview sandbox (12 write macros blocked + classic Blob Worker timeout), persistent ARIA status announcer + `forced-colors: active` high-contrast survival + roving tabindex + SC 2.5.8 target sizing, SillyTavern Slash commands (`/hmt-open`, `/hmt-unread`, `/hmt-bgm`), native `manifest.hooks.clean` cleanup with `/api/files/delete` and manual fallback button, mobile audio interruption guard + standalone PWA server snapshot recovery, opt-in background title/desktop unread notifications, and a redacted diagnostic report dialog.
 
 ## Privacy & Network Disclosure
 

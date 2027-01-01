@@ -7,14 +7,14 @@ const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8'
 test('1.0 manifest, AGPLv3 license, .gitignore and index diagnostic version align', () => {
     const manifest = JSON.parse(read('manifest.json'))
     assert.equal(manifest.display_name, '话梅糖')
-    assert.equal(manifest.version, '1.3')
+    assert.equal(manifest.version, '1.4')
     assert.equal(manifest.minimum_client_version, '1.13.4')
     assert.equal(manifest.homePage, 'https://github.com/nomimimomo/huameitang')
     assert.equal(manifest.auto_update, true)
     assert.equal(existsSync(new URL('../LICENSE', import.meta.url)), true)
     assert.match(read('LICENSE'), /GNU AFFERO GENERAL PUBLIC LICENSE/)
     assert.equal(existsSync(new URL('../.gitignore', import.meta.url)), true)
-    assert.match(read('index.js'), /extensionVersion:'1\.3'/)
+    assert.match(read('index.js'), /extensionVersion:'1\.4'/)
 })
 
 test('1.0 bilingual README.md and README_zh.md meet directory requirements', () => {

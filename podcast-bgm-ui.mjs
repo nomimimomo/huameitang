@@ -5,6 +5,7 @@ import { createLocalAudioRegistry, LOCAL_AUDIO_ACCEPT, LEGACY_IOS_RISKY_EXTENSIO
 import { createBgmIdbStore, TOTAL_BGM_CAP } from './bgm-idb-store.mjs';
 import { SLEEP_TIMER_PRESETS, createSleepTimer, probeWritableVolume } from './sleep-timer.mjs';
 import { parseOpml, exportOpml, resolveOpmlFeeds } from './opml-rss-parser.mjs';
+import { createChapterSeekController, loadEpisodeChapters, buildChapterImageProps } from './podcast-chapters.mjs';
 import { translate } from './i18n.mjs';
 
 function make(tag, text) {
@@ -215,12 +216,65 @@ export function mountPodcastBgm({
     );
     renderSleepBar();
 
+    const chaptersBox = make('details');
+    chaptersBox.className = 'hmt-chapters';
+    chaptersBox.hidden = true;
+    const chaptersSummary = make('summary', tr('hmt.chapters.title'));
+    const chaptersList = make('div');
+    chaptersList.className = 'hmt-media-card';
+    chaptersBox.append(chaptersSummary, chaptersList);
+    let chapterRows = [];
+    const chapterCtrl = createChapterSeekController({
+        audio,
+        chapters: [],
+        onActiveChange: idx => {
+            for (const [i, node] of Array.from(chaptersList.querySelectorAll('button[data-ch-idx]')).entries()) {
+                node.setAttribute('aria-pressed', String(i === idx));
+            }
+        },
+        onDriftHint: () => {
+            podcastStatus.textContent = tr('hmt.chapters.drift');
+        },
+    });
+    function renderChapters(rows = []) {
+        chapterRows = rows;
+        chapterCtrl.setChapters(rows);
+        chaptersList.replaceChildren();
+        chaptersBox.hidden = !rows.length;
+        if (!rows.length) return;
+        rows.forEach((ch, idx) => {
+            const row = make('div');
+            row.className = 'hmt-media-row';
+            const jump = btn(`${formatTime(ch.startTime)} · ${ch.title}`, () => {
+                cancelPendingResume();
+                chapterCtrl.jumpTo(idx);
+            });
+            jump.dataset.chIdx = String(idx);
+            jump.setAttribute('aria-pressed', String(chapterCtrl.getActiveIndex() === idx));
+            row.append(jump);
+            if (ch.img) {
+                const imgBtn = btn(tr('hmt.chapters.cover'), () => {
+                    const props = buildChapterImageProps(ch.img, { revealed: true });
+                    if (!props) return;
+                    const img = make('img');
+                    img.src = props.src;
+                    img.referrerPolicy = props.referrerpolicy;
+                    img.loading = props.loading;
+                    img.alt = ch.title;
+                    imgBtn.replaceWith(img);
+                });
+                row.append(imgBtn);
+            }
+            chaptersList.append(row);
+        });
+    }
+
     const podcastCard = make('div');
     podcastCard.className = 'hmt-media-card';
     const podcastControls = make('div');
     podcastControls.className = 'hmt-media-row';
     podcastControls.append(podcastBack, podcastToggle, podcastFwd, rateBtn, podcastStop);
-    podcastCard.append(podcastTitle, podcastTime, podcastSeek, podcastControls, sleepRow, sleepStatus, podcastStatus);
+    podcastCard.append(podcastTitle, podcastTime, podcastSeek, podcastControls, sleepRow, sleepStatus, chaptersBox, podcastStatus);
 
     // Unified search or HTTPS link input (E1 + E2)
     const epTitleInput = make('input');
@@ -703,6 +757,7 @@ export function mountPodcastBgm({
         if (owner === 'podcast') {
             activeEpisodeId = null;
             cancelPendingResume();
+            renderChapters([]);
             podcastTitle.textContent = tr('hmt.media.podcastIdle');
             podcastTime.textContent = '--:-- / --:--';
             podcastSeek.value = '0';
@@ -779,6 +834,18 @@ export function mountPodcastBgm({
         rateBtn.textContent = formatRate(audioSession?.getState().playbackRate ?? store.getPodcastRate());
         podcastTitle.textContent = ep.title;
         podcastStatus.textContent = ep.ephemeral ? tr('hmt.media.signedNotice') : '';
+        renderChapters([]);
+        if (ep.chaptersUrl || ep.rssXml) {
+            void loadEpisodeChapters({
+                jsonUrl: ep.chaptersUrl,
+                rssXml: ep.rssXml,
+                duration: Number.isFinite(audio.duration) ? audio.duration : undefined,
+            }).then(result => {
+                if (!disposed && activeEpisodeId === ep.id && lastRequestId === (claim?.requestId ?? 0)) {
+                    renderChapters(result.toc);
+                }
+            }).catch(() => {});
+        }
         onTrack?.({ title: ep.title });
         audio.src = check.href;
         try {
@@ -1233,6 +1300,7 @@ export function mountPodcastBgm({
                 try { URL.revokeObjectURL(url); } catch {}
             }
             opmlRevokeTimers.clear();
+            chapterCtrl.dispose();
             sleepTimer.dispose();
             podcastSearch.dispose();
             localExts.clear();

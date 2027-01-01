@@ -4,9 +4,16 @@
 
 话梅糖是 SillyTavern 里的小手机。平时它收在屏幕角落，显示角色头像和时间。正文里出现发给你的消息时，表盘会显示来信，点一下就能进入对应会话。想继续看剧情，收起手机就好。
 
-当前版本为 **1.3**。
+当前版本为 **1.4**。
 
 每次更新版本号增加 0.1，只保留一位小数，不加后缀。例如 0.2 → 0.3 → 0.4，0.9 之后为 1.0。
+
+## 1.4 更新说明
+
+- **思考链 `<think>` 流式剥离与跨版本判停/预算**：聊角色、主动来信与 AU 创作统一接入三步 `<think>` 清洗状态机（完整块移除、未闭合提示「思考中…」、末尾残缺前缀裁剪），`chunk.state?.reasoning` 读取，建连期/流式期 `AbortError` 统一判停，错误文案兼容 ST `1.13.4` 原始 JSON 与 `1.20.2` `Error`；短上下文改用本地 UTF-8 启发式估算，`countTokensSafe` 800ms 超时降级。
+- **正则三域只读与零副作用宏沙箱**：按 ST 真实执行顺序 `GLOBAL → SCOPED → PRESET` 读取并清洗 `NaN` 深度脏数据；覆盖 `findRegex`/`replaceString`/`trimStrings` 三处入口拦截全部 12 个写变量宏及 `banned`/`pick`；经典 `Blob Worker` `200ms` 超时隔离 ReDoS（遇严格 CSP `SecurityError` 跳过而非回退主线程硬跑）。
+- **播客双格式章节与无闪烁二分跳转**：优先 Podcasting 2.0 JSON Chapters v1.2、失败回退 RSS 内联 Podlove `<psc:chapters>`（`getElementsByTagNameNS`）；章节封面默认零请求，显式点击展开并附 `no-referrer`；`seeking` 锁防闪回，偏移 `>2s` 保留点击态并轻提示。
+- **旗舰无障碍与单色手表皮肤收口**：流式容器 `aria-live="off"` + `aria-busy` 搭配常驻 `.hmt-sr-only` `role="status"` 播报器（来信批次防抖汇总）；补齐 `roving tabindex`、收起/展开不抢 `#send_textarea` 的焦点守卫、`@media (forced-colors: active)` 高对比保活与 SC 2.5.8 热区底线；修复新皮肤 `input[type=range]`、`\FE0E` 变体符、刘海条间距、表带投影收敛与 `prefers-reduced-motion` 置底。
 
 ## 1.3 更新说明
 

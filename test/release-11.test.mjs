@@ -10,9 +10,9 @@ test('1.1 manifest, README and 165 i18n keys stay aligned', () => {
     const manifest = JSON.parse(read('manifest.json'))
     const zh = JSON.parse(read('i18n/zh-cn.json'))
     const en = JSON.parse(read('i18n/en.json'))
-    assert.equal(manifest.version, '1.3')
-    assert.equal(Object.keys(zh).length, 187)
-    assert.match(read('README.md'), /Current version: \*\*1\.3\*\*/)
+    assert.equal(manifest.version, '1.4')
+    assert.equal(Object.keys(zh).length, 193)
+    assert.match(read('README.md'), /Current version: \*\*1\.4\*\*/)
     assert.match(read('README_zh.md'), /## 1\.1 更新说明/)
     for (const key of ['hmt.settings.bgNotify', 'hmt.settings.bgTitle', 'hmt.notify.body', 'hmt.media.idbBadge', 'hmt.media.clearIdb', 'hmt.media.renamePrompt']) {
         assert.equal(translate({getCurrentLocale: () => 'zh-cn'}, key), zh[key])

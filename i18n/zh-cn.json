@@ -185,5 +185,11 @@
   "hmt.offline.import": "导入离线备份",
   "hmt.offline.confirm": "确认合并离线备份？（新增 ${0}，更新 ${1}，跳过 ${2}）",
   "hmt.offline.done": "离线备份合并完成（共写入 ${0} 批）",
-  "hmt.offline.invalid": "备份文件无效或操作失败，请检查文件格式与大小（≤20 MB）"
+  "hmt.offline.invalid": "备份文件无效或操作失败，请检查文件格式与大小（≤20 MB）",
+  "hmt.reasoning.thinking": "思考中…",
+  "hmt.chapters.title": "章节",
+  "hmt.chapters.cover": "查看封面",
+  "hmt.chapters.drift": "当前音频跳转存在轻微偏移，已保留所选章节",
+  "hmt.a11y.incoming": "收到 ${0} 封新来信",
+  "hmt.regex.timeout": "正则执行超时（疑似 ReDoS），已中止预览"
 }

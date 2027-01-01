@@ -10,7 +10,7 @@ test('0.9 manifest, README, privacy disclosure and .gitignore are present', () =
     const manifest = JSON.parse(read('manifest.json'))
     const readme = read('README.md')
     const readmeZh = read('README_zh.md')
-    assert.equal(manifest.version, '1.3')
+    assert.equal(manifest.version, '1.4')
     assert.equal(manifest.minimum_client_version, '1.13.4')
     assert.match(readmeZh, new RegExp('当前版本为 \\*\\*' + manifest.version.replace(/\./g, '\\.') + '\\*\\*'))
     assert.match(readmeZh, /## 0\.9 更新说明/)

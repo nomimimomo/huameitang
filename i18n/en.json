@@ -185,5 +185,11 @@
   "hmt.offline.import": "Import backup",
   "hmt.offline.confirm": "Merge offline backup? (Add ${0}, update ${1}, skip ${2})",
   "hmt.offline.done": "Offline backup merged (${0} batches written)",
-  "hmt.offline.invalid": "Invalid backup file or action failed. Check JSON format and size (<=20 MB)."
+  "hmt.offline.invalid": "Invalid backup file or action failed. Check JSON format and size (<=20 MB).",
+  "hmt.reasoning.thinking": "Thinking…",
+  "hmt.chapters.title": "Chapters",
+  "hmt.chapters.cover": "View cover",
+  "hmt.chapters.drift": "Audio seek landed slightly off; keeping the selected chapter",
+  "hmt.a11y.incoming": "${0} new messages received",
+  "hmt.regex.timeout": "Regex timed out (possible ReDoS); preview aborted"
 }

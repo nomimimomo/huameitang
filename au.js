@@ -1,4 +1,5 @@
 import {runStreamRequest} from './stream-request.mjs'
+import {stripStreamingThink} from './reasoning-guard.mjs'
 import {translate} from './i18n.mjs'
 import {streamOptions,listenTo} from './common.js';
 import {createWorldbook,normalizeSafeEntry} from './worldbook-safe.mjs';
@@ -37,19 +38,24 @@ export function mountAU(container,deps={}){
  };
  let controller;
  const partial=el('pre'),stop=button(translate(ctx(),'hmt.message.stop'),()=>controller?.abort());
- partial.className='au-stream';stop.hidden=partial.hidden=true;
+ partial.className='au-stream';partial.setAttribute('aria-live','off');stop.hidden=partial.hidden=true;
  async function request({systemPrompt,prompt}){
   const token=epoch,local=controller=new AbortController();
-  partial.textContent='';partial.hidden=false;stop.hidden=stop.disabled=false;
+  partial.textContent='';partial.hidden=false;partial.setAttribute('aria-busy','true');stop.hidden=stop.disabled=false;
   partial.scrollIntoView({block:'end'});
   try{
    const messages=[{role:'system',content:systemPrompt},{role:'user',content:prompt}];
    const reply=await runStreamRequest({...streamOptions(connection.value,messages,5000,local.signal,deps.ask),
-    onUpdate(text){if(valid(token)){partial.textContent=text;partial.scrollTop=partial.scrollHeight}}});
+    onUpdate(text){
+     if(!valid(token))return;
+     const cleaned=stripStreamingThink(text,{streaming:true});
+     partial.textContent=cleaned.thinking&&!cleaned.text.trim()?translate(ctx(),'hmt.reasoning.thinking'):cleaned.text;
+     partial.scrollTop=partial.scrollHeight;
+    }});
    if(!valid(token)||reply.aborted)throw Error(translate(ctx(),'hmt.message.stopped'));
    partial.hidden=true;
-   return reply.text;
-  }finally{if(controller===local){stop.hidden=true;controller=null}}
+   return stripStreamingThink(reply.text,{streaming:false}).text;
+  }finally{partial.setAttribute('aria-busy','false');if(controller===local){stop.hidden=true;controller=null}}
  }
  const area=el('div');area.className='au-books';
  const hint=el('textarea');hint.placeholder='可选：想试的脑洞、想保留的关系、明确不想要的题材';

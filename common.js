@@ -1,5 +1,6 @@
 import {translate} from './i18n.mjs'
-import {formatRequestError} from './stream-request.mjs'
+import {formatRequestError,isAbort} from './stream-request.mjs'
+import {stripStreamingThink} from './reasoning-guard.mjs'
 export {formatRequestError}
 export const ctx=()=>SillyTavern.getContext()
 import {resolveScopeKey} from './group-context.mjs'
@@ -39,11 +40,12 @@ export async function ask(id,messages,max,signal){
  try{
   r=await ctx().ConnectionManagerRequestService.sendRequest(id,messages,max,{stream:false,extractData:true,includePreset:false,includeInstruct:false,signal:signal?AbortSignal.any([signal,AbortSignal.timeout(60000)]):AbortSignal.timeout(60000)})
  }catch(err){
-  if(err?.name==='AbortError')throw err
+  if(isAbort(err,signal))throw err
   throw new Error(formatRequestError(err))
  }
- if(typeof r?.content!=='string'||!r.content.trim())throw Error('连接未返回文本')
- return r.content.trim()
+ const text=typeof r?.content==='string'?stripStreamingThink(r.content,{streaming:false}).text.trim():''
+ if(!text)throw Error('连接未返回文本')
+ return text
 }
 
 export function listenTo(bus,type,handler){

@@ -162,7 +162,7 @@
 .hmt-watch .hmt-feed :is(div,p):empty { display:none; }
 .hmt-watch .hmt-feed :is(.pl-card,.hmt-log,.hmt-settings) { gap:16px; }
 .hmt-watch .hmt-feed section { flex-direction:column;align-items:stretch; }
-.hmt-watch .hmt-feed :is(input:not([type=checkbox]),select,button,summary) {
+.hmt-watch .hmt-feed :is(input:not([type=checkbox]):not([type=range]),select,button,summary) {
     border-radius:8px; background:var(--watch-bg); border:1px solid var(--edge); width:100%; min-height:36px;
     padding:8px; font:inherit; white-space:normal; overflow-wrap:anywhere;
 }
@@ -260,7 +260,7 @@
 .hmt-watch .hmt-feed .hmt-mail-tools { position:sticky; top:0; z-index:1; background:var(--watch-bg); }
 .hmt-watch .hmt-feed :is(.hmt-mail-tools,.hmt-results) > div { flex-direction:row; align-items:center; }
 .hmt-watch .hmt-feed .hmt-mail-tools input,
-.hmt-watch .hmt-feed .hmt-results button:first-child { flex:1; min-width:0; text-align:start; }
+.hmt-watch .hmt-feed .hmt-results button:first-child { flex:1; min-width:24px; text-align:start; }
 .hmt-watch .hmt-feed :is(.hmt-mail-tools,.hmt-results) button { width:auto; }
 .hmt-watch .hmt-results span { min-width:0; overflow-wrap:anywhere; }
 .hmt-watch .hmt-hl { background:#ffe58a; color:#221900; }
@@ -315,7 +315,7 @@ dialog.hmt-dialog button {
 .hmt-watch .hmt-feed .hmt-subtabs button { flex: 1; min-height: 44px; }
 .hmt-watch .hmt-feed .hmt-subtabs button[aria-pressed="true"] { font-weight: bold; background: rgba(128,128,128,0.12); background: color-mix(in srgb, currentColor 12%, transparent); }
 .hmt-watch .hmt-feed .hmt-nowbar { flex-direction: row; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--edge); border-radius: 8px; }
-.hmt-watch .hmt-feed .hmt-nowbar button:first-child { flex: 1; min-width: 0; text-align: start; min-height: 36px; }
+.hmt-watch .hmt-feed .hmt-nowbar button:first-child { flex: 1; min-width: 24px; text-align: start; min-height: 36px; }
 .hmt-watch .hmt-feed .hmt-nowbar button:last-child { width: auto; min-height: 36px; }
 .hmt-watch .hmt-feed .hmt-media-card { gap: 8px; }
 .hmt-watch .hmt-feed .hmt-media-row { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -334,14 +334,6 @@ dialog.hmt-dialog button {
         padding-right: max(20px, env(safe-area-inset-right, 0px));
     }
 }
-@media (prefers-reduced-motion: reduce) {
-    .hmt-watch, .hmt-watch *, dialog.hmt-dialog, dialog.hmt-dialog * {
-        animation-duration: 0.01ms !important;
-        transition-duration: 0.01ms !important;
-        scroll-behavior: auto !important;
-    }
-}
-
 
 /* ===== 1.4 phone skin =====
    Layout geometry (24 / 16 / 8 / 4px, face sizes, nav 52px, control heights) is owned by the rules above.
@@ -463,13 +455,14 @@ dialog.hmt-dialog button {
 .hmt-watch > section[hidden] { animation: none; }
 @media (min-width: 641px) {
     .hmt-watch > section { box-shadow: inset 0 0 0 1px var(--line), 0 0 0 6px var(--bezel), 0 24px 64px #0006; }
+    .hmt-watch header { padding-top: 8px; }
     .hmt-watch > section::before {
         content: "";
         position: absolute;
-        top: 8px;
+        top: 6px;
         left: 50%;
         width: 56px;
-        height: 5px;
+        height: 4px;
         margin-left: -28px;
         border-radius: 3px;
         background: var(--soft-2);
@@ -520,8 +513,8 @@ dialog.hmt-dialog button {
     text-align: start;
 }
 .hmt-watch .hmt-feed .hmt-home button::before {
-    content: "\2709";
-    content: "\2709" / "";
+    content: "\2709\FE0E";
+    content: "\2709\FE0E" / "";
     flex: none;
     display: grid;
     place-items: center;
@@ -532,8 +525,8 @@ dialog.hmt-dialog button {
     font-size: 15px;
     line-height: 1;
 }
-.hmt-watch .hmt-feed .hmt-home button:not([data-conv]):nth-child(2)::before { content: "\263A"; content: "\263A" / ""; }
-.hmt-watch .hmt-feed .hmt-home button:not([data-conv]):nth-child(3)::before { content: "\2699"; content: "\2699" / ""; }
+.hmt-watch .hmt-feed .hmt-home button:not([data-conv]):nth-child(2)::before { content: "\263A\FE0E"; content: "\263A\FE0E" / ""; }
+.hmt-watch .hmt-feed .hmt-home button:not([data-conv]):nth-child(3)::before { content: "\2699\FE0E"; content: "\2699\FE0E" / ""; }
 .hmt-watch .hmt-feed .hmt-home button::after {
     content: "\203A";
     content: "\203A" / "";
@@ -546,13 +539,13 @@ dialog.hmt-dialog button {
 .hmt-watch .hmt-feed .hmt-home button + button { border-top-color: var(--line); }
 
 /* Controls inside pages: borderless soft fills */
-.hmt-watch .hmt-feed :is(input:not([type=checkbox]), select, button, summary) {
+.hmt-watch .hmt-feed :is(input:not([type=checkbox]):not([type=range]), select, button, summary) {
     border-color: transparent;
     border-radius: 12px;
     background: var(--soft);
     min-height: 40px;
 }
-.hmt-watch .hmt-feed :is(input:not([type=checkbox]), select, button, summary):is(:hover, :focus-visible) { background: var(--soft-2); }
+.hmt-watch .hmt-feed :is(input:not([type=checkbox]):not([type=range]), select, button, summary):is(:hover, :focus-visible) { background: var(--soft-2); }
 .hmt-watch .hmt-feed button:is(:hover, :focus-visible), .hmt-watch .hmt-feed > button { box-shadow: none; }
 .hmt-watch .hmt-feed button:focus-visible,
 .hmt-watch .hmt-feed :is(input, select, textarea, summary):focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
@@ -610,3 +603,55 @@ dialog.hmt-dialog button {
 dialog.hmt-dialog { border-radius: 24px; box-shadow: 0 24px 64px #0006; }
 dialog.hmt-dialog::backdrop { background: rgba(0,0,0,0.4); }
 dialog.hmt-dialog button { min-height: 40px; border-radius: 12px; }
+
+/* 1.4 accessibility */
+.hmt-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+dialog.hmt-dialog button, .hmt-settings .hmt-shortcut-row button { min-width: 24px; }
+.hmt-watch .hmt-feed :is(summary, .menu_button, [role="button"]) {
+    min-width: 24px;
+    min-height: 36px;
+}
+@media (max-width: 640px) {
+    .hmt-watch nav { flex-basis: 60px; }
+    .hmt-watch nav button, .hmt-watch .hmt-compose button,
+    .hmt-watch .hmt-face > button:nth-child(2),
+    .hmt-watch .hmt-feed .hmt-nowbar button:is(:first-child, :last-child) {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+
+@media (forced-colors: active) {
+    .hmt-watch > .hmt-face, .hmt-watch > section,
+    .hmt-watch .hmt-media-card, .hmt-watch .pl-card, dialog.hmt-dialog,
+    .hmt-watch :is(button, input, select, textarea, summary),
+    dialog.hmt-dialog :is(button, input, select, textarea),
+    .hmt-settings .hmt-shortcut-row button {
+        border: 1px solid transparent !important;
+    }
+    .hmt-watch .hmt-count { border: 2px solid CanvasText; }
+    .hmt-watch button[aria-pressed="true"],
+    .hmt-settings button[aria-pressed="true"],
+    .hmt-watch nav button[aria-current="true"] {
+        background-color: Highlight !important;
+        color: HighlightText !important;
+        border-color: Highlight !important;
+        forced-color-adjust: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hmt-watch, .hmt-watch *, dialog.hmt-dialog, dialog.hmt-dialog * {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
