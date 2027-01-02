@@ -1,3 +1,6 @@
+import {plannerName} from './planner-store.mjs'
+import {createPlanner} from './planner.mjs'
+import {localId,bindEntry} from './watch-entry.mjs'
 import {getAudioHost} from './audio-host.mjs'
 import {createAudioSession} from './audio-session.mjs'
 import {createAudioDucking} from './audio-ducking.mjs'
@@ -64,12 +67,15 @@ export async function huameitangCleanHook(){
  const settings=host?.extensionSettings?.huameitang
  const resources=cleanResources
  const scope=resources?.mailScope??settings?.mailScope
- const dbNames=[scope?'hmt:'+scope:null,BGM_DB_NAME].filter(Boolean)
+ const dbNames=[scope?'hmt:'+scope:null,await plannerName(scope),BGM_DB_NAME].filter(Boolean)
  const deleteServerSnapshots=resources?.deleteServerSnapshots??(host
   ?({timeoutMs})=>createServerBackup({ctx:host,deviceId:'clean-hook'}).deleteServerSnapshots({timeoutMs})
   :undefined)
  return runCleanHook({
-  closeLocalDbs:resources?.closeLocalDbs,
+  closeLocalDbs:()=>{
+   resources?.stopPlanner?.()
+   resources?.closeLocalDbs?.()
+  },
   dbNames,
   deleteServerSnapshots,
   clearSettings:async()=>{
@@ -145,7 +151,7 @@ function install(demo){
   }
   return {name:c.groupId!=null?ch?.avatar:ch?.name||c.name2,avatar}
  }
- let mailbox,probe,syncBus,lastErrorCode=null,diagDisposed=false,activeDialog=null,announcer=null
+ let mailbox,probe,syncBus,lastErrorCode=null,diagDisposed=false,activeDialog=null,announcer=null,plannerRef=null
  const focusGuard=createFocusGuard({doc:document})
  if(!demo){
   announcer=createA11yAnnouncer({doc:document,root:document.body,formatIncoming:n=>tr('hmt.a11y.incoming',n)})
@@ -165,7 +171,7 @@ function install(demo){
   }else{
    if(!config.mailScope || !config.schemaVersion){
     config.schemaVersion=1
-    config.mailScope??=crypto.randomUUID()
+    config.mailScope??=localId()
    }
    // AccountStorage.removeItem schedules a server settings write on ST 1.13.4.
    const legacy={getItem:key=>host.accountStorage?.getItem(key)}
@@ -183,14 +189,17 @@ function install(demo){
     onCloseIdb:()=>{
      try{dbRef?.getDb?.()?.close?.()}catch{}
      try{dbRef?.clearDb?.()}catch{}
+     try{plannerRef?.closeDb?.()}catch{}
     }
    })
    cleanup.push(offLifecycle)
    cleanResources={
     mailScope:config.mailScope,
+    stopPlanner:()=>{try{plannerRef?.stopPolling?.()}catch{}},
     closeLocalDbs:()=>{
      try{dbRef?.getDb?.()?.close?.()}catch{}
      try{dbRef?.clearDb?.()}catch{}
+     try{plannerRef?.closeDb?.()}catch{}
     },
     deleteServerSnapshots:undefined,
    }
@@ -402,7 +411,7 @@ function install(demo){
    ctx().saveSettingsDebounced?.()
   }
   if(mailbox){
-   let deviceId=crypto.randomUUID()
+   let deviceId=localId()
    try{
     deviceId=localStorage.getItem('hmt:device')||deviceId
     localStorage.setItem('hmt:device',deviceId)
@@ -718,7 +727,10 @@ function install(demo){
    }
   }
  }
- const shell=mountWatchShell({ctx:locale,richMessage,sync,character,
+ const planner=!demo&&config.mailScope?createPlanner(ctx,plannerName(config.mailScope),()=>pages.music?.selectSubTab?.('podcast')):null
+ plannerRef=planner
+ if(planner)listen('CHAT_CHANGED',planner.refresh)
+ const shell=mountWatchShell({planner,ctx:locale,richMessage,sync,character,
   getToggleShortcut:()=>config.shortcut===false?false:normalizeToggleShortcut(config.shortcutChord||'Alt+Shift+H'),
   threadKey:id=>JSON.stringify([live().getCurrentChatId(),id]),
   threadMeta:config.thread_meta??={},
@@ -742,6 +754,8 @@ function install(demo){
    if(!demo && key==='create')pages.create={list}
   },
   onPage(key){
+   if(key==='calendar')planner?.refresh()
+   if(key==='music')pages.music?.selectSubTab?.('music')
    if(key==='settings')refresh()
    if(key==='create'&&pages.create?.list)pages.create=mountAU(pages.create.list,{connection:connections.au})
    if(key==='manage')pages.manage.refresh()
@@ -760,6 +774,7 @@ function install(demo){
   for(const name of ['BodyColor','QuoteColor','EmColor'])root.style.setProperty('--watch-'+name,surface.fgRgba)
  }
  if(!demo){
+  cleanup.push(bindEntry(shell))
   applyThemeSurface()
   listen('THEME_UPDATED',applyThemeSurface)
   const navEl=document.querySelector('.hmt-watch nav')

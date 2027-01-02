@@ -104,6 +104,12 @@ test('watch shell with synthetic host', async t => {
                     const gaps = await page.evaluate(()=>{
                         const p=box('section'), h=box('header'), f=box('.hmt-page:not([hidden]) .hmt-feed');
                         const c=box('.hmt-page:not([hidden]) .hmt-compose'), n=box('nav');
+                        if (innerWidth<=640 && (p.top!==0 || p.bottom!==innerHeight || p.width!==innerWidth))
+                            throw Error('mobile app must cover the host');
+                        if (document.querySelector('nav').children.length!==1 ||
+                            document.querySelector('.hmt-mail-tools').getClientRects().length ||
+                            document.querySelector('.hmt-handle').getClientRects().length)
+                            throw Error('persistent toolbar or drawer');
                         const active=box('nav [aria-current=true]');
                         if (active.top-n.top!==8 || n.bottom-active.bottom!==8) throw Error('tab spacing');
                         const a=box('.hmt-page:not([hidden]) textarea'), b=box('.hmt-page:not([hidden]) .hmt-compose button');
@@ -118,7 +124,7 @@ test('watch shell with synthetic host', async t => {
                     if(full) await click('半屏');
                 }
             }
-            for(const label of ['一起听','创作','设置','此刻','收起']) await click(label);
+            for(const label of ['返回','一起听','返回','创作','返回','设置','此刻','收起']) await click(label);
             assert.equal(await page.evaluate(()=>box('.hmt-face button span + span').left-box('.hmt-face button span').right),4);
             assert.ok(await page.evaluate(()=>{
                 tick(100);

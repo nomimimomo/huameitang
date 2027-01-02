@@ -37,7 +37,10 @@ if(!container||document.getElementById('pocket-music'))return false;
  }
  audio.addEventListener('hmt-denied',denied)
  const transport=button('播放',async()=>{
-  if(!audio.paused&&isMusicOwner())audioSession?.setPauseReason('USER_PAUSE')
+  if(!audio.paused&&isMusicOwner()){
+   if(slot)slot.pauseRequested=true
+   audioSession?.setPauseReason('USER_PAUSE')
+  }
   try{await hostAudio.toggle()}catch(e){
    if(e?.name!=='NotAllowedError')status.textContent='请先选择可播歌曲'
   }
@@ -174,7 +177,18 @@ if(!container||document.getElementById('pocket-music'))return false;
  })
  toggle.className='pl-join'
  sel.onchange=()=>{if(session&&sel.value!==session.id)end()}
- people.append(portrait,partner,toggle);card.append(tune,transport,seek,memberSelect,people,line)
+ const previous=button('⏮',()=>{if(previousTrack)play(previousTrack)})
+ const forward=button('⏭',()=>{const t=queue.list()[0];if(t)play(t)})
+ previous.setAttribute('aria-label','上一首')
+ forward.setAttribute('aria-label','下一首')
+ const deck=el('div')
+ deck.className='hmt-deck'
+ deck.append(previous,transport,forward)
+ cover.textContent='♪'
+ transport.classList.add('hmt-play')
+ const updateIcon=()=>{transport.ariaLabel=transport.textContent;transport.classList.toggle('playing',!audio.paused&&isMusicOwner())}
+ const changes=new MutationObserver(updateIcon);changes.observe(transport,{childList:true});updateIcon()
+ people.append(portrait,partner,toggle);card.append(tune,seek,deck,memberSelect,people,line)
  controls.append(el('small','开启后发送短角色设定、歌名、歌手和最近三首的偏好。明确不喜欢时可切到下一首可播歌曲。'))
  avatar()
  function bind(){
@@ -278,6 +292,8 @@ if(!container||document.getElementById('pocket-music'))return false;
    return true
   }catch(e){
    if(disposed||(!valid()&&!(slot?.track===track&&slot.token===playing&&chat===key()&&token+(guard?1:0)===playing)))return
+   // A tap can interrupt play() before its promise resolves. Never advance the queue on an explicit pause.
+   if(e?.name==='AbortError'&&slot?.pauseRequested&&slot.track===track&&slot.token===token+(guard?1:0))return
    if(e?.name==='NotAllowedError'){denied();return}
    if(dropped){skipped.add(track);queue.take(track.id);drawQueue()}
    if(++failures>=3){audio.pause();status.textContent=(dropped?'灰歌已跳过。':'')+'连续 3 首不可播，已暂停。';return}
@@ -286,6 +302,7 @@ if(!container||document.getElementById('pocket-music'))return false;
   }
  }
  function drawQueue(){
+  previous.disabled=!previousTrack;forward.disabled=!queue.list().length
   waiting.replaceChildren(make('strong','待播'));
   if(!queue.list().length)waiting.append(make('p','暂无待播。'));
   for(const t of queue.list())waiting.append(button('播放 '+caption(t),()=>play(t)));
@@ -473,12 +490,13 @@ if(!container||document.getElementById('pocket-music'))return false;
  panel.open=true
  container.append(panel)
  return {
+  selectSubTab,
   onVisibilityChange(show){if(disposed)return;visible=!!show;if(visible)panel.open=true;update()},
   onContextChange,
   handleBgmCommand:action=>podcastBgm?.handleBgmCommand?.(action)??'idle',
   destroy(){
    if(disposed)return
-   disposed=true;stopQr();end();clearMedia();podcastBgm?.destroy();++playing;++found;slot=null
+   changes.disconnect();disposed=true;stopQr();end();clearMedia();podcastBgm?.destroy();++playing;++found;slot=null
    for(const unsubscribe of off)unsubscribe()
    audio.onpause=audio.onended=audio.onerror=audio.onplaying=null
    if(isMusicOwner()){audio.pause();audio.removeAttribute('src');audio.load()}

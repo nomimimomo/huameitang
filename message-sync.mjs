@@ -1,3 +1,4 @@
+import {localId} from './watch-entry.mjs';
 import {classifyGroupMessage,resolveScopeKey,getActiveGroupAvatars} from './group-context.mjs';
 import { parseMessages } from './message-parser.mjs';
 
@@ -15,6 +16,11 @@ export function routedMessages(floor,c) {
 const norm = s => String(s).normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 const plain = s => s.replace(/<[^>]*>/g, '');
 async function shortHash(input) {
+    if (!crypto.subtle) {
+        // Non-secret deduplication keys only, scoped to this HTTP origin.
+        const {getStringHash} = await import('/scripts/utils.js');
+        return [0,1].map(seed=>getStringHash(input,seed).toString(16).padStart(14,'0')).join('').slice(0,24);
+    }
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
     return Array.from(new Uint8Array(bytes, 0, 12), b => b.toString(16).padStart(2, '0')).join('');
 }
@@ -441,7 +447,7 @@ export function createMessageSync(ctx, options = {}) {
     function append(convId,msg,outgoing) {
         const state = current();
         if (!state || !convId || !msg?.text?.trim() || (msg.chatId != null && msg.chatId !== id)) return;
-        const msgKey = msg.msgKey ?? 'local:'+crypto.randomUUID();
+        const msgKey = msg.msgKey ?? 'local:'+localId();
         if (all().some(m=>m.msgKey===msgKey)) return msgKey;
         const row = {updatedAt:Date.now(),...structuredClone(msg),msgKey,chatId:id,convId,conversationId:convId,
             sender:msg.sender ?? (outgoing ? context().name1 : convId),

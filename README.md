@@ -2,7 +2,7 @@
 
 [简体中文](README_zh.md)
 
-A lightweight companion watch-and-phone extension for SillyTavern (minimum client `1.13.4`, compatible with `1.20.1+`). Collapsed, it sits in the corner as a watch face showing playback status or the active character avatar and time, popping up incoming message previews without stealing `#send_textarea` focus or pausing audio.
+A lightweight companion watch-and-phone extension for SillyTavern (minimum client `1.13.4`, compatible with `1.20.1+`). Collapsed, it sits in the corner as a watch face showing playback status or a digital clock, date and next Editor event, popping up incoming message previews without stealing `#send_textarea` focus or pausing audio.
 
 Current version: **1.4**.
 
@@ -13,6 +13,16 @@ Install through SillyTavern (**do not manually unpack a ZIP**):
 1. Open **Extensions → Install extension**.
 2. Paste `https://github.com/nomimimomo/huameitang` and install.
 3. Refresh SillyTavern and open a character or group chat.
+
+## Calendar and Todo
+
+Tap the time or use the Huameitang entry in the extensions menu. The three shortcuts open messages, calendar and music. Choose a dial background in Settings.
+
+**Editor** follows your device clock. Todo is private to Editor. A deadline puts the item on the calendar. Tap a title to edit or delete it, or tap the circle to mark it complete. The month heading returns to today.
+
+**Story** uses a clock you set manually for this chat and persona. User represents your in-story persona. Char represents the selected active character. Check User ↔ Char only for one shared event. Editing or deleting it affects both columns. No story reminders fire while the story time is unknown.
+
+Plans stay in browser IndexedDB and are excluded from model requests, chat, world books and mailbox backups. Clearing site data removes them. Browser reminders can be delayed or missed when the tab is suspended or closed.
 
 ## Key Features
 
